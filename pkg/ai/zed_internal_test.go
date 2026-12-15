@@ -84,7 +84,7 @@ func TestZedParseZstdThread(t *testing.T) {
 		input += h.AIInputTokens
 		output += h.AIOutputTokens
 
-		if h.EntityType == heartbeat.FileType && h.Entity == file && h.IsWrite != nil && *h.IsWrite {
+		if h.EntityType == heartbeat.FileType && filepath.ToSlash(h.Entity) == filepath.ToSlash(file) && h.IsWrite != nil && *h.IsWrite {
 			wrote = true
 		}
 	}
