@@ -296,6 +296,26 @@ func TestOpenCodeV2MultiplePatchFilesNativePaths(t *testing.T) {
 	assert.True(t, hh[2].IsUnsavedEntity)
 }
 
+func TestOpenCodeApplyPatchMove(t *testing.T) {
+	// OpenCode 1.x keeps the old path in filePath and the new one in movePath.
+	// The old file no longer exists, so the heartbeat must go to movePath.
+	metadata := mustJSON(t, map[string]any{
+		"files": []map[string]any{{
+			"filePath": "/project/maths.py", "relativePath": "calc.py", "type": "move",
+			"additions": 4, "deletions": 0, "movePath": "/project/calc.py",
+		}},
+	})
+	hh := (OpenCode{}).toolHeartbeats("1.19.6", "model", "session", "/project", time.UnixMilli(1000), openCodePart{
+		Type: "tool", Tool: "apply_patch", State: &openCodeToolState{
+			Status: "completed", Metadata: json.RawMessage(metadata),
+		},
+	})
+	require.Len(t, hh, 1)
+	assert.Equal(t, "/project/calc.py", filepath.ToSlash(hh[0].Entity))
+	assert.Equal(t, heartbeat.PointerTo(4), hh[0].AILineChanges)
+	assert.False(t, hh[0].IsUnsavedEntity)
+}
+
 func TestOpenCodeV2UnsuccessfulTools(t *testing.T) {
 	for _, status := range []string{"pending", "running", "error"} {
 		t.Run(status, func(t *testing.T) {

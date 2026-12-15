@@ -140,8 +140,9 @@ type (
 		Files []struct {
 			Type      string `json:"type"`
 			FilePath  string `json:"filePath"`
-			File      string `json:"file"`   // OpenCode 2.4 patch tool
-			Status    string `json:"status"` // OpenCode 2.4 patch tool
+			MovePath  string `json:"movePath"` // set when the patch moved the file
+			File      string `json:"file"`     // OpenCode 2.4 patch tool
+			Status    string `json:"status"`   // OpenCode 2.4 patch tool
 			Patch     string `json:"patch"`
 			Additions int    `json:"additions"`
 			Deletions int    `json:"deletions"`
@@ -1170,7 +1171,7 @@ func (g OpenCode) applyPatchHeartbeats(
 		var heartbeats Heartbeats
 
 		for _, file := range metadata.Files {
-			filePath := openCodeResolvePath(cwd, firstNonEmptyString(file.FilePath, file.File))
+			filePath := openCodeResolvePath(cwd, firstNonEmptyString(file.MovePath, file.FilePath, file.File))
 			heartbeats = append(heartbeats, g.fileHeartbeat(
 				version,
 				model,
