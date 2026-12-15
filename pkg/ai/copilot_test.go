@@ -333,6 +333,40 @@ func TestCopilotParseJSONLSession(t *testing.T) {
 	assert.Zero(t, got[2].AIPromptLength)
 }
 
+func TestCopilotParseJSONLSession_PushWithoutIndexAppends(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	workspaceDir := filepath.Join(home, "Library", "Application Support", "Code", "User", "workspaceStorage", "workspace-7")
+	require.NoError(t, os.MkdirAll(filepath.Join(workspaceDir, "chatSessions"), 0o755))
+
+	// VS Code omits "i" when it pushes a new request to the end of the list,
+	// then sets fields on it by its index.
+	lines := []string{
+		`{"kind":0,"v":{"version":3,"creationDate":1771000000000,"sessionId":"session-7","requests":[` +
+			`{"requestId":"request-a","timestamp":1771000001000,"message":{"text":"First"},` +
+			`"result":{"metadata":{"usage":{"promptTokens":100,"completionTokens":10}}}}]}}`,
+		`{"kind":2,"k":["requests"],"v":[{"requestId":"request-b","timestamp":1771000002000,"message":{"text":"Second"}}]}`,
+		`{"kind":2,"k":["requests"],"v":[{"requestId":"request-c","timestamp":1771000003000,"message":{"text":"Third"}}]}`,
+		`{"kind":1,"k":["requests",2,"result"],"v":{"metadata":{"usage":{"promptTokens":300,"completionTokens":30}}}}`,
+	}
+	sessionPath := filepath.Join(workspaceDir, "chatSessions", "session-7.jsonl")
+	require.NoError(t, os.WriteFile(sessionPath, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
+
+	got, err := ai.Copilot{After: time.Unix(1771000000, 0)}.Parse(t.Context())
+	require.NoError(t, err)
+
+	var input, output int64
+	for _, h := range got {
+		input += h.AIInputTokens
+		output += h.AIOutputTokens
+	}
+
+	assert.Equal(t, int64(400), input)
+	assert.Equal(t, int64(40), output)
+}
+
 func TestCopilotParseJSONLSession_IgnoresStringVariableValues(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
