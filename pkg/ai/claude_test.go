@@ -839,6 +839,36 @@ func TestClaudeParse_DoesNotUseEditorUserAgentWithoutIDEContext(t *testing.T) {
 	}
 }
 
+func TestClaudeParse_IgnoresSyntheticModel(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	transcriptDir := filepath.Join(home, ".claude", "projects", "sample-project")
+	require.NoError(t, os.MkdirAll(transcriptDir, 0o755))
+
+	// After an API error Claude Code writes an assistant message with the model
+	// "<synthetic>". The real model must still be reported afterwards.
+	transcript := strings.Join([]string{
+		`{"timestamp":"2026-07-06T11:45:00Z","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
+			`"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-5",` +
+			`"content":[{"type":"text","text":"Done."}]}}`,
+		`{"timestamp":"2026-07-06T11:46:00Z","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
+			`"type":"assistant","isApiErrorMessage":true,"message":{"role":"assistant","model":"<synthetic>",` +
+			`"content":[{"type":"text","text":"API Error: 400"}]}}`,
+		`{"timestamp":"2026-07-06T11:47:00Z","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
+			`"type":"user","message":{"role":"user","content":"works"}}`,
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "session.jsonl"), []byte(transcript), 0o644))
+
+	got, err := (ai.Claude{After: time.Date(2026, 7, 6, 11, 0, 0, 0, time.UTC)}).Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "sonnet/4-5 claude-code/2.1.346", got[0].UserAgent)
+}
+
 func TestClaudeParse_SupportsClaudeFable5Model(t *testing.T) {
 	ctx := context.Background()
 
@@ -1054,6 +1084,101 @@ func TestClaudeParse_UserMessageContentAsPlainStringSystemReminder(t *testing.T)
 	got, err := parser.Parse(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, got)
+}
+
+func TestClaudeParse_CompactSummaryIsNotAPrompt(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	transcriptDir := filepath.Join(home, ".claude", "projects", "sample-project")
+	require.NoError(t, os.MkdirAll(transcriptDir, 0o755))
+
+	// After /compact, Claude Code writes its summary as a user message.
+	transcript := strings.Join([]string{
+		`{"timestamp":"2026-03-18T11:45:00Z","sessionId":"claude-session","version":"2.1.346",` +
+			`"cwd":"/tmp","isSidechain":false,"type":"user","isCompactSummary":true,"isVisibleInTranscriptOnly":true,` +
+			`"message":{"role":"user","content":"This session is being continued from a previous conversation ` +
+			`that ran out of context. The summary below covers the earlier portion of the conversation."}}`,
+		`{"timestamp":"2026-03-18T11:46:00Z","sessionId":"claude-session","version":"2.1.346",` +
+			`"cwd":"/tmp","isSidechain":false,"type":"user","message":{"role":"user","content":"thanks"}}`,
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "session.jsonl"), []byte(transcript), 0o644))
+
+	parser := ai.Claude{
+		After:             time.Date(2026, 3, 18, 11, 0, 0, 0, time.UTC),
+		FallbackUserAgent: "plugin/0.0.1",
+	}
+
+	got, err := parser.Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, len("thanks"), got[0].AIPromptLength)
+}
+
+func TestClaudeParse_InterruptMarkersAreNotPrompts(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	transcriptDir := filepath.Join(home, ".claude", "projects", "sample-project")
+	require.NoError(t, os.MkdirAll(transcriptDir, 0o755))
+
+	// Pressing Escape makes Claude Code write a marker as a user text block.
+	line := func(ts, text string) string {
+		return `{"timestamp":"` + ts + `","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
+			`"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"` + text + `"}]}}`
+	}
+	transcript := strings.Join([]string{
+		line("2026-03-18T11:45:00Z", "[Request interrupted by user for tool use]"),
+		line("2026-03-18T11:45:30Z", "[Request interrupted by user]"),
+		line("2026-03-18T11:46:00Z", "next"),
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "session.jsonl"), []byte(transcript), 0o644))
+
+	parser := ai.Claude{
+		After:             time.Date(2026, 3, 18, 11, 0, 0, 0, time.UTC),
+		FallbackUserAgent: "plugin/0.0.1",
+	}
+
+	got, err := parser.Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, len("next"), got[0].AIPromptLength)
+}
+
+func TestClaudeParse_ExpandedCommandIsNotAPrompt(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	transcriptDir := filepath.Join(home, ".claude", "projects", "sample-project")
+	require.NoError(t, os.MkdirAll(transcriptDir, 0o755))
+
+	// Typing a custom /greet command writes its name, then its expanded text
+	// as a user message marked isMeta. Only what the user typed counts.
+	transcript := strings.Join([]string{
+		`{"timestamp":"2026-03-18T11:45:00Z","sessionId":"claude-session","version":"2.1.347","cwd":"/tmp",` +
+			`"isSidechain":false,"type":"user","message":{"role":"user","content":` +
+			`"<command-message>greet</command-message>\n<command-name>/greet</command-name>"}}`,
+		`{"timestamp":"2026-03-18T11:45:00Z","sessionId":"claude-session","version":"2.1.347","cwd":"/tmp",` +
+			`"isSidechain":false,"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text",` +
+			`"text":"Please review the maths module carefully and list every function with a one line summary."}]}}`,
+		`{"timestamp":"2026-03-18T11:46:00Z","sessionId":"claude-session","version":"2.1.347","cwd":"/tmp",` +
+			`"isSidechain":false,"type":"user","message":{"role":"user","content":"thanks"}}`,
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "session.jsonl"), []byte(transcript), 0o644))
+
+	got, err := (ai.Claude{After: time.Date(2026, 3, 18, 11, 0, 0, 0, time.UTC)}).Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, len("thanks"), got[0].AIPromptLength)
 }
 
 func TestClaudeParse_RealTranscriptContinuesAfterInvalidLineAndField(t *testing.T) {

@@ -3,6 +3,7 @@ package ai_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -457,14 +458,82 @@ func TestCodexParse_EmitsOnlySuccessfulPatches(t *testing.T) {
 		`{"timestamp":"2026-06-20T12:00:06Z","type":"response_item",` +
 			`"payload":{"type":"custom_tool_call_output","call_id":"failed-exec",` +
 			`"output":[{"type":"input_text","text":"Failed to apply patch"}]}}`,
+		// Codex can also run apply_patch through its exec_command shell tool.
+		`{"timestamp":"2026-06-20T12:00:07Z","type":"response_item",` +
+			`"payload":{"type":"function_call","call_id":"successful-shell","name":"exec_command",` +
+			`"arguments":"{\"cmd\": \"apply_patch <<'PATCH'\\n*** Begin Patch\\n*** Add File: /workspace/project/shell.go` +
+			`\\n+one\\n+two\\n*** End Patch\\nPATCH\\n\"}"}}`,
+		`{"timestamp":"2026-06-20T12:00:08Z","type":"response_item",` +
+			`"payload":{"type":"function_call_output","call_id":"successful-shell",` +
+			`"output":"Exit code: 0\nWall time: 0.5 seconds\nOutput:\nSuccess. Updated the following files:\n` +
+			`A /workspace/project/shell.go\n"}}`,
+		`{"timestamp":"2026-06-20T12:00:09Z","type":"response_item",` +
+			`"payload":{"type":"function_call","call_id":"failed-shell","name":"exec_command",` +
+			`"arguments":"{\"cmd\": \"apply_patch <<'PATCH'\\n*** Begin Patch\\n*** Update File: failed-shell.go` +
+			`\\n+one\\n*** End Patch\\nPATCH\\n\"}"}}`,
+		`{"timestamp":"2026-06-20T12:00:10Z","type":"response_item",` +
+			`"payload":{"type":"function_call_output","call_id":"failed-shell",` +
+			`"output":"Exit code: 1\nWall time: 0.1 seconds\nOutput:\nFailed to find expected lines in failed-shell.go\n"}}`,
 	}, "\n") + "\n"
 	require.NoError(t, os.WriteFile(transcriptPath, []byte(transcript), 0o644))
 
 	got, err := (ai.Codex{After: time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)}).Parse(ctx)
 	require.NoError(t, err)
-	require.Len(t, got, 1)
+	require.Len(t, got, 2)
 	assert.Equal(t, filepath.Join("/workspace/project", "successful.go"), got[0].Entity)
 	assert.Equal(t, float64(time.Date(2026, 6, 20, 12, 0, 4, 0, time.UTC).Unix()), got[0].Time)
+	assert.Equal(t, "/workspace/project/shell.go", got[1].Entity)
+	assert.Equal(t, heartbeat.PointerTo(2), got[1].AILineChanges)
+}
+
+func TestCodexParse_ForkDoesNotRecountParentTokens(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", "")
+
+	transcriptDir := filepath.Join(home, ".codex", "sessions", "2026", "12", "14")
+	require.NoError(t, os.MkdirAll(transcriptDir, 0o755))
+
+	usage := func(ts string, total, last int) string {
+		return fmt.Sprintf(`{"timestamp":"%s","type":"event_msg","payload":{"type":"token_count","info":{`+
+			`"total_token_usage":{"input_tokens":%d,"cached_input_tokens":0,"output_tokens":%d},`+
+			`"last_token_usage":{"input_tokens":%d,"cached_input_tokens":0,"output_tokens":%d}}}}`,
+			ts, total, total, last, last)
+	}
+	prompt := func(ts, text string) string {
+		return `{"timestamp":"` + ts + `","type":"response_item","payload":{"type":"message","role":"user",` +
+			`"content":[{"type":"input_text","text":"` + text + `"}]}}`
+	}
+
+	// Codex 0.170 forks start a new file without the parent's lines, but the
+	// fork's cumulative usage still includes everything the parent used.
+	parent := strings.Join([]string{
+		`{"timestamp":"2026-12-14T18:09:27.542Z","type":"session_meta","payload":{"id":"parent",` +
+			`"cwd":"/workspace/project","cli_version":"0.170.0","source":"exec"}}`,
+		prompt("2026-12-14T18:09:27.576Z", "parent prompt"),
+		usage("2026-12-14T18:09:27.744Z", 10, 10),
+		usage("2026-12-14T18:09:27.774Z", 20, 10),
+	}, "\n") + "\n"
+	child := strings.Join([]string{
+		`{"timestamp":"2026-12-14T18:09:28.411Z","type":"session_meta","payload":{"id":"child",` +
+			`"forked_from_id":"parent","cwd":"/workspace/project","cli_version":"0.170.0","source":"exec"}}`,
+		prompt("2026-12-14T18:09:28.636Z", "child"),
+		usage("2026-12-14T18:09:28.675Z", 30, 10),
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "rollout-parent.jsonl"), []byte(parent), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "rollout-child.jsonl"), []byte(child), 0o644))
+
+	got, err := (ai.Codex{After: time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)}).Parse(ctx)
+	require.NoError(t, err)
+
+	totals := map[string]int64{}
+	for _, h := range got {
+		totals[h.AISession] += h.AIOutputTokens
+	}
+
+	assert.Equal(t, map[string]int64{"parent": 20, "child": 10}, totals)
 }
 
 func TestCodexParse_AcceptsObjectStatusInCollabCloseEnd(t *testing.T) {
@@ -639,6 +708,14 @@ func TestCodexParse_SkipsHarnessInputWhenCalculatingPromptLength(t *testing.T) {
 			`{"timestamp":"2026-04-15T04:14:05Z","type":"response_item",`,
 			`"payload":{"type":"message","role":"user","content":[`,
 			`{"type":"input_text","text":"<environment_context>\n  <cwd>/workspace/project</cwd>\n</environment_context>"}`,
+			`]}}`,
+		}, ""),
+		// Codex injects the project's AGENTS.md as its own user message.
+		strings.Join([]string{
+			`{"timestamp":"2026-04-15T04:14:05Z","type":"response_item",`,
+			`"payload":{"type":"message","role":"user","content":[`,
+			`{"type":"input_text","text":"# AGENTS.md instructions for /workspace/project\n\n<INSTRUCTIONS>\n`,
+			`# Rules\nAlways run the tests before you finish.\n</INSTRUCTIONS>"}`,
 			`]}}`,
 		}, ""),
 		strings.Join([]string{

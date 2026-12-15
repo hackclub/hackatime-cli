@@ -92,6 +92,10 @@ type (
 		Input      json.RawMessage `json:"input"`
 		Metadata   json.RawMessage `json:"metadata"`
 		Structured json.RawMessage `json:"structured"`
+		Content    []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
 	}
 
 	openCodeMessageWithParts struct {
@@ -136,6 +140,9 @@ type (
 		Files []struct {
 			Type      string `json:"type"`
 			FilePath  string `json:"filePath"`
+			MovePath  string `json:"movePath"` // set when the patch moved the file
+			File      string `json:"file"`     // OpenCode 2.4 patch tool
+			Status    string `json:"status"`   // OpenCode 2.4 patch tool
 			Patch     string `json:"patch"`
 			Additions int    `json:"additions"`
 			Deletions int    `json:"deletions"`
@@ -355,7 +362,7 @@ func (g OpenCode) parseSQLiteDB(ctx context.Context, dbPath string) (Heartbeats,
 	}
 
 	if slices.Contains(tables, sessionsTable) && slices.Contains(tables, "session_message") {
-		current, migrated, err = g.parseSQLiteV2(ctx, db, sessionsTable)
+		current, migrated, err = g.parseSQLiteV2(ctx, db, sessionsTable, slices.Contains(tables, "session_part"))
 		parseErr = errors.Join(parseErr, err)
 
 		if g.v2Sessions != nil {
@@ -1068,7 +1075,7 @@ func (g OpenCode) toolHeartbeats(
 		return g.editHeartbeats(version, model, sessionID, cwd, timestamp, *part.State)
 	case "write":
 		return g.writeHeartbeats(version, model, sessionID, cwd, timestamp, *part.State)
-	case "apply_patch":
+	case "apply_patch", "patch":
 		return g.applyPatchHeartbeats(version, model, sessionID, cwd, timestamp, *part.State)
 	default:
 		return nil
@@ -1130,6 +1137,13 @@ func (g OpenCode) writeHeartbeats(
 		lineChanges = countStringLines(input.Content)
 	}
 
+	// OpenCode 2.4 has no exists flag; it says "Wrote" only for an existing file.
+	for _, content := range state.Content {
+		if content.Type == "text" && strings.HasPrefix(content.Text, "Wrote file successfully: ") {
+			lineChanges = 0
+		}
+	}
+
 	var output struct {
 		Existed bool   `json:"existed"`
 		Target  string `json:"target"`
@@ -1157,7 +1171,7 @@ func (g OpenCode) applyPatchHeartbeats(
 		var heartbeats Heartbeats
 
 		for _, file := range metadata.Files {
-			filePath := openCodeResolvePath(cwd, file.FilePath)
+			filePath := openCodeResolvePath(cwd, firstNonEmptyString(file.MovePath, file.FilePath, file.File))
 			heartbeats = append(heartbeats, g.fileHeartbeat(
 				version,
 				model,
@@ -1166,7 +1180,7 @@ func (g OpenCode) applyPatchHeartbeats(
 				file.Additions-file.Deletions,
 				timestamp,
 			))
-			heartbeats[len(heartbeats)-1].IsUnsavedEntity = file.Type == "delete"
+			heartbeats[len(heartbeats)-1].IsUnsavedEntity = file.Type == "delete" || file.Status == "deleted"
 		}
 
 		return heartbeats
