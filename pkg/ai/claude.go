@@ -108,6 +108,9 @@ type (
 		Type          *string             `json:"type"`
 		Cwd           *string             `json:"cwd"`
 
+		// IsMeta marks text Claude Code adds itself, such as an expanded
+		// slash command, rather than text the user typed.
+		IsMeta bool `json:"isMeta"`
 		// IsCompactSummary marks the summary Claude Code writes after /compact.
 		IsCompactSummary bool `json:"isCompactSummary"`
 	}
@@ -287,6 +290,7 @@ func (l *claudeLogLine) UnmarshalJSON(data []byte) error {
 	claudeDecodeField(raw, "usage", &l.Usage)
 	claudeDecodeField(raw, "message", &l.Message)
 	claudeDecodeField(raw, "isSidechain", &l.IsSideChain)
+	claudeDecodeField(raw, "isMeta", &l.IsMeta)
 	claudeDecodeField(raw, "isCompactSummary", &l.IsCompactSummary)
 	claudeDecodeField(raw, "promptId", &l.PromptID)
 	claudeDecodeField(raw, "type", &l.Type)
@@ -1349,7 +1353,7 @@ func (r toolUseResult) appLineChanges() int {
 }
 
 func claudePromptLength(logLine claudeLogLine) int {
-	if logLine.IsSideChain != nil && *logLine.IsSideChain || logLine.IsCompactSummary {
+	if logLine.IsSideChain != nil && *logLine.IsSideChain || logLine.IsMeta || logLine.IsCompactSummary {
 		return 0
 	}
 
