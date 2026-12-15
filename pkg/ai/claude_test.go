@@ -839,6 +839,36 @@ func TestClaudeParse_DoesNotUseEditorUserAgentWithoutIDEContext(t *testing.T) {
 	}
 }
 
+func TestClaudeParse_IgnoresSyntheticModel(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	transcriptDir := filepath.Join(home, ".claude", "projects", "sample-project")
+	require.NoError(t, os.MkdirAll(transcriptDir, 0o755))
+
+	// After an API error Claude Code writes an assistant message with the model
+	// "<synthetic>". The real model must still be reported afterwards.
+	transcript := strings.Join([]string{
+		`{"timestamp":"2026-07-06T11:45:00Z","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
+			`"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-5",` +
+			`"content":[{"type":"text","text":"Done."}]}}`,
+		`{"timestamp":"2026-07-06T11:46:00Z","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
+			`"type":"assistant","isApiErrorMessage":true,"message":{"role":"assistant","model":"<synthetic>",` +
+			`"content":[{"type":"text","text":"API Error: 400"}]}}`,
+		`{"timestamp":"2026-07-06T11:47:00Z","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
+			`"type":"user","message":{"role":"user","content":"works"}}`,
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "session.jsonl"), []byte(transcript), 0o644))
+
+	got, err := (ai.Claude{After: time.Date(2026, 7, 6, 11, 0, 0, 0, time.UTC)}).Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "sonnet/4-5 claude-code/2.1.346", got[0].UserAgent)
+}
+
 func TestClaudeParse_SupportsClaudeFable5Model(t *testing.T) {
 	ctx := context.Background()
 

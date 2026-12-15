@@ -682,7 +682,9 @@ func (g Claude) parseTranscriptWithPrefix(
 			claudeVersion = logLine.Version
 		}
 
-		if logLine.Message != nil {
+		// Claude Code marks locally generated messages, such as API errors, with
+		// the model "<synthetic>"; keep the last real model instead.
+		if logLine.Message != nil && logLine.Message.Model != "<synthetic>" {
 			model = firstNonEmptyString(logLine.Message.Model, model)
 			complexity = firstNonEmptyString(logLine.Message.Effort, complexity)
 		}
