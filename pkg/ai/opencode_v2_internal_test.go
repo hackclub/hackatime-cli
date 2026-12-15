@@ -132,6 +132,62 @@ INSERT INTO session_message VALUES
 	assert.Contains(t, hh[2].UserAgent, "opencode-cli/2.0.18")
 }
 
+func TestOpenCodeV2SessionPartTable(t *testing.T) {
+	// OpenCode 2.4 leaves session_message.content empty and stores each part
+	// as its own session_part row, ordered by ordinal.
+	home := updateTestHome(t)
+	dbPath := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
+	db := updateDB(t, dbPath)
+	updateSQL(t, db, `CREATE TABLE session_v2(
+  id TEXT PRIMARY KEY, directory TEXT, version TEXT, parent_id TEXT, time_archived INTEGER);
+CREATE TABLE session_message(
+  id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER,
+  time_created INTEGER, time_updated INTEGER, data TEXT);
+CREATE TABLE session_part(
+  message_id TEXT NOT NULL, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, type TEXT NOT NULL,
+  call_id TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL,
+  PRIMARY KEY(message_id, ordinal));
+INSERT INTO session_v2 VALUES ('ses_24', '/project', '2.4.1', NULL, NULL);
+INSERT INTO session_message VALUES
+ ('user-1', 'ses_24', 'user', 4, 1800000000000, 1800000000000,
+  '{"time":{"created":1800000000000},"text":"make stats","files":[]}'),
+ ('assistant-1', 'ses_24', 'assistant', 7, 1800000001000, 1800000001100,
+  '{"time":{"created":1800000001000,"completed":1800000001090},"agent":"build",
+    "model":{"id":"mock-model","providerID":"mock"},
+    "tokens":{"input":10,"output":10,"reasoning":0,"cache":{"read":0,"write":0}},
+    "content":[]}'),
+ ('assistant-2', 'ses_24', 'assistant', 9, 1800000002000, 1800000002100,
+  '{"time":{"created":1800000002000,"completed":1800000002090},"agent":"build",
+    "model":{"id":"mock-model","providerID":"mock"},
+    "tokens":{"input":10,"output":10,"reasoning":0,"cache":{"read":0,"write":0}},
+    "content":[]}');
+INSERT INTO session_part VALUES
+ ('assistant-1', 'ses_24', 0, 'tool', 'call_1', 1800000001010, 1800000001020,
+  '{"type":"tool","id":"call_1","name":"write","executed":false,
+    "state":{"status":"completed","input":{"path":"stats.py","content":"x = 1\ny = 2"},
+      "content":[{"type":"text","text":"Wrote file successfully: stats.py"}],
+      "metadata":{"truncated":false}},
+    "time":{"created":1800000001010,"ran":1800000001015,"completed":1800000001020}}'),
+ ('assistant-2', 'ses_24', 0, 'text', NULL, 1800000002010, 1800000002010,
+  '{"type":"text","text":"Done."}')`)
+
+	hh, err := (OpenCode{}).Parse(context.Background())
+	require.NoError(t, err)
+
+	var files Heartbeats
+
+	for _, h := range hh {
+		if h.EntityType == heartbeat.FileType {
+			files = append(files, h)
+		}
+	}
+
+	require.Len(t, files, 1)
+	assert.Equal(t, "/project/stats.py", filepath.ToSlash(files[0].Entity))
+	assert.Equal(t, heartbeat.PointerTo(2), files[0].AILineChanges)
+	assert.Contains(t, files[0].UserAgent, "opencode-cli/2.4.1")
+}
+
 func TestOpenCodeV2Compaction(t *testing.T) {
 	// Compaction records are summaries, not assistant responses with usage.
 	raw := `{"reason":"auto","summary":"Earlier work","recent":"Latest work","time":{"created":1000}}`
