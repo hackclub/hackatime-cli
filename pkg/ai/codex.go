@@ -82,6 +82,7 @@ type (
 		Type              *string                     `json:"type"`
 		Name              *string                     `json:"name"`
 		Input             *string                     `json:"input"`
+		Arguments         *string                     `json:"arguments"`
 		Message           *string                     `json:"message"`
 		Role              *string                     `json:"role"`
 		Status            json.RawMessage             `json:"status"`
@@ -1112,7 +1113,7 @@ func (g Codex) handlePendingPatch(
 		if payload.Success == nil || !*payload.Success {
 			return nil, true
 		}
-	case "custom_tool_call_output":
+	case "custom_tool_call_output", "function_call_output":
 		delete(state.pendingPatches, callID)
 
 		if !codexToolCallSucceeded(payload.Output) {
@@ -1201,7 +1202,15 @@ func codexToolCallSucceeded(output json.RawMessage) bool {
 }
 
 func codexPatchInputs(payload codexPayload) []string {
-	if payload.Name == nil || payload.Input == nil {
+	if payload.Name == nil {
+		return nil
+	}
+
+	if *payload.Name == "exec_command" && payload.Arguments != nil {
+		return codexShellPatchInputs(*payload.Arguments)
+	}
+
+	if payload.Input == nil {
 		return nil
 	}
 
@@ -1248,6 +1257,29 @@ func codexExecPatchInputs(input string) []string {
 	}
 
 	return patches
+}
+
+// codexShellPatchInputs returns the patch from an exec_command call that runs
+// apply_patch, such as apply_patch <<'PATCH' ... PATCH.
+func codexShellPatchInputs(arguments string) []string {
+	var args struct {
+		Cmd string `json:"cmd"`
+	}
+	if json.Unmarshal([]byte(arguments), &args) != nil ||
+		!strings.HasPrefix(strings.TrimSpace(args.Cmd), "apply_patch") {
+		return nil
+	}
+
+	const endPatch = "*** End Patch"
+
+	begin := strings.Index(args.Cmd, "*** Begin Patch")
+	end := strings.Index(args.Cmd, endPatch)
+
+	if begin == -1 || end < begin {
+		return nil
+	}
+
+	return []string{args.Cmd[begin : end+len(endPatch)]}
 }
 
 func codexDecodePatch(encoded string) string {
