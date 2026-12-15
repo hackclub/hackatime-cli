@@ -1384,6 +1384,11 @@ func claudePromptTextLength(text string) int {
 		return 0
 	}
 
+	// Claude Code writes these markers itself when the user presses Escape.
+	if trimmed == "[Request interrupted by user]" || trimmed == "[Request interrupted by user for tool use]" {
+		return 0
+	}
+
 	if !strings.HasPrefix(trimmed, "<") {
 		return promptLength(text)
 	}
