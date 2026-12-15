@@ -457,14 +457,32 @@ func TestCodexParse_EmitsOnlySuccessfulPatches(t *testing.T) {
 		`{"timestamp":"2026-06-20T12:00:06Z","type":"response_item",` +
 			`"payload":{"type":"custom_tool_call_output","call_id":"failed-exec",` +
 			`"output":[{"type":"input_text","text":"Failed to apply patch"}]}}`,
+		// Codex can also run apply_patch through its exec_command shell tool.
+		`{"timestamp":"2026-06-20T12:00:07Z","type":"response_item",` +
+			`"payload":{"type":"function_call","call_id":"successful-shell","name":"exec_command",` +
+			`"arguments":"{\"cmd\": \"apply_patch <<'PATCH'\\n*** Begin Patch\\n*** Add File: /workspace/project/shell.go` +
+			`\\n+one\\n+two\\n*** End Patch\\nPATCH\\n\"}"}}`,
+		`{"timestamp":"2026-06-20T12:00:08Z","type":"response_item",` +
+			`"payload":{"type":"function_call_output","call_id":"successful-shell",` +
+			`"output":"Exit code: 0\nWall time: 0.5 seconds\nOutput:\nSuccess. Updated the following files:\n` +
+			`A /workspace/project/shell.go\n"}}`,
+		`{"timestamp":"2026-06-20T12:00:09Z","type":"response_item",` +
+			`"payload":{"type":"function_call","call_id":"failed-shell","name":"exec_command",` +
+			`"arguments":"{\"cmd\": \"apply_patch <<'PATCH'\\n*** Begin Patch\\n*** Update File: failed-shell.go` +
+			`\\n+one\\n*** End Patch\\nPATCH\\n\"}"}}`,
+		`{"timestamp":"2026-06-20T12:00:10Z","type":"response_item",` +
+			`"payload":{"type":"function_call_output","call_id":"failed-shell",` +
+			`"output":"Exit code: 1\nWall time: 0.1 seconds\nOutput:\nFailed to find expected lines in failed-shell.go\n"}}`,
 	}, "\n") + "\n"
 	require.NoError(t, os.WriteFile(transcriptPath, []byte(transcript), 0o644))
 
 	got, err := (ai.Codex{After: time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)}).Parse(ctx)
 	require.NoError(t, err)
-	require.Len(t, got, 1)
+	require.Len(t, got, 2)
 	assert.Equal(t, filepath.Join("/workspace/project", "successful.go"), got[0].Entity)
 	assert.Equal(t, float64(time.Date(2026, 6, 20, 12, 0, 4, 0, time.UTC).Unix()), got[0].Time)
+	assert.Equal(t, "/workspace/project/shell.go", got[1].Entity)
+	assert.Equal(t, heartbeat.PointerTo(2), got[1].AILineChanges)
 }
 
 func TestCodexParse_AcceptsObjectStatusInCollabCloseEnd(t *testing.T) {
