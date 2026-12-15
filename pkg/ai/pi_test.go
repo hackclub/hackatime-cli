@@ -230,6 +230,52 @@ func TestPiParse(t *testing.T) {
 	assert.True(t, *got[3].IsWrite)
 }
 
+func TestPiParse_IgnoresFolderPaths(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	projectDir := filepath.ToSlash(filepath.Join(home, "project"))
+	sessionsDir := filepath.Join(home, ".pi", "agent", "sessions", "--project--")
+	require.NoError(t, os.MkdirAll(sessionsDir, 0o755))
+
+	call := func(id, ts, name, args string) string {
+		return `{"type":"message","id":"a` + id + `","timestamp":"` + ts + `","message":{"role":"assistant",` +
+			`"content":[{"type":"toolCall","id":"call_` + id + `","name":"` + name + `","arguments":` + args + `}],` +
+			`"provider":"mock","model":"mock-model"}}`
+	}
+	result := func(id, ts, name, text string) string {
+		return `{"type":"message","id":"r` + id + `","timestamp":"` + ts + `","message":{"role":"toolResult",` +
+			`"toolCallId":"call_` + id + `","toolName":"` + name + `","content":[{"type":"text","text":"` + text +
+			`"}],"isError":false}}`
+	}
+	// ls takes a folder, and bash output can mention any path. Neither is a
+	// file the agent worked on; only the write is.
+	transcript := strings.Join([]string{
+		`{"type":"session","version":3,"id":"session-1","timestamp":"2026-12-14T18:02:10.000Z","cwd":"` + projectDir + `"}`,
+		call("1", "2026-12-14T18:02:11.000Z", "ls", `{"path":"."}`),
+		result("1", "2026-12-14T18:02:11.100Z", "ls", `.git/\nbuild/\nmaths.py`),
+		call("2", "2026-12-14T18:02:12.000Z", "bash", `{"command":"cargo build"}`),
+		result("2", "2026-12-14T18:02:12.100Z", "bash", `Finished dev profile in `+projectDir+`/build/out\n`),
+		call("3", "2026-12-14T18:02:13.000Z", "write", `{"path":"stats.py","content":"x = 1"}`),
+		result("3", "2026-12-14T18:02:13.100Z", "write", `Successfully wrote to stats.py`),
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(sessionsDir, "2026-12-14T18-02-10-000Z_session-1.jsonl"),
+		[]byte(transcript), 0o644))
+
+	got, err := ai.Pi{After: time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)}.Parse(ctx)
+	require.NoError(t, err)
+
+	var files []string
+	for _, h := range got {
+		files = append(files, filepath.ToSlash(h.Entity))
+	}
+
+	assert.Equal(t, []string{projectDir + "/stats.py"}, files)
+}
+
 func TestPiParse_NoPiSessionsDir(t *testing.T) {
 	ctx := context.Background()
 
