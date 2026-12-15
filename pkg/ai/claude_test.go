@@ -1056,6 +1056,36 @@ func TestClaudeParse_UserMessageContentAsPlainStringSystemReminder(t *testing.T)
 	assert.Empty(t, got)
 }
 
+func TestClaudeParse_ExpandedCommandIsNotAPrompt(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	transcriptDir := filepath.Join(home, ".claude", "projects", "sample-project")
+	require.NoError(t, os.MkdirAll(transcriptDir, 0o755))
+
+	// Typing a custom /greet command writes its name, then its expanded text
+	// as a user message marked isMeta. Only what the user typed counts.
+	transcript := strings.Join([]string{
+		`{"timestamp":"2026-03-18T11:45:00Z","sessionId":"claude-session","version":"2.1.347","cwd":"/tmp",` +
+			`"isSidechain":false,"type":"user","message":{"role":"user","content":` +
+			`"<command-message>greet</command-message>\n<command-name>/greet</command-name>"}}`,
+		`{"timestamp":"2026-03-18T11:45:00Z","sessionId":"claude-session","version":"2.1.347","cwd":"/tmp",` +
+			`"isSidechain":false,"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text",` +
+			`"text":"Please review the maths module carefully and list every function with a one line summary."}]}}`,
+		`{"timestamp":"2026-03-18T11:46:00Z","sessionId":"claude-session","version":"2.1.347","cwd":"/tmp",` +
+			`"isSidechain":false,"type":"user","message":{"role":"user","content":"thanks"}}`,
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "session.jsonl"), []byte(transcript), 0o644))
+
+	got, err := (ai.Claude{After: time.Date(2026, 3, 18, 11, 0, 0, 0, time.UTC)}).Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, len("thanks"), got[0].AIPromptLength)
+}
+
 func TestClaudeParse_RealTranscriptContinuesAfterInvalidLineAndField(t *testing.T) {
 	ctx := context.Background()
 

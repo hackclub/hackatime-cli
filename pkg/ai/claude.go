@@ -107,6 +107,10 @@ type (
 		PromptID      *string             `json:"promptId"`
 		Type          *string             `json:"type"`
 		Cwd           *string             `json:"cwd"`
+
+		// IsMeta marks text Claude Code adds itself, such as an expanded
+		// slash command, rather than text the user typed.
+		IsMeta bool `json:"isMeta"`
 	}
 
 	claudeConfig struct {
@@ -284,6 +288,7 @@ func (l *claudeLogLine) UnmarshalJSON(data []byte) error {
 	claudeDecodeField(raw, "usage", &l.Usage)
 	claudeDecodeField(raw, "message", &l.Message)
 	claudeDecodeField(raw, "isSidechain", &l.IsSideChain)
+	claudeDecodeField(raw, "isMeta", &l.IsMeta)
 	claudeDecodeField(raw, "promptId", &l.PromptID)
 	claudeDecodeField(raw, "type", &l.Type)
 	claudeDecodeField(raw, "cwd", &l.Cwd)
@@ -1353,7 +1358,7 @@ func (r toolUseResult) appLineChanges() int {
 }
 
 func claudePromptLength(logLine claudeLogLine) int {
-	if logLine.IsSideChain != nil && *logLine.IsSideChain {
+	if logLine.IsSideChain != nil && *logLine.IsSideChain || logLine.IsMeta {
 		return 0
 	}
 
