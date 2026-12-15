@@ -111,6 +111,8 @@ type (
 		// IsMeta marks text Claude Code adds itself, such as an expanded
 		// slash command, rather than text the user typed.
 		IsMeta bool `json:"isMeta"`
+		// IsCompactSummary marks the summary Claude Code writes after /compact.
+		IsCompactSummary bool `json:"isCompactSummary"`
 	}
 
 	claudeConfig struct {
@@ -289,6 +291,7 @@ func (l *claudeLogLine) UnmarshalJSON(data []byte) error {
 	claudeDecodeField(raw, "message", &l.Message)
 	claudeDecodeField(raw, "isSidechain", &l.IsSideChain)
 	claudeDecodeField(raw, "isMeta", &l.IsMeta)
+	claudeDecodeField(raw, "isCompactSummary", &l.IsCompactSummary)
 	claudeDecodeField(raw, "promptId", &l.PromptID)
 	claudeDecodeField(raw, "type", &l.Type)
 	claudeDecodeField(raw, "cwd", &l.Cwd)
@@ -372,8 +375,8 @@ func (g Claude) Parse(ctx context.Context) (Heartbeats, error) {
 	var heartbeats Heartbeats
 
 	for _, transcript := range transcripts {
-		parsed, err := parseCheckpointSource(ParserConfig(g), transcript, func() (Heartbeats, error) {
-			return g.parseTranscript(ctx, transcript)
+		parsed, err := parseCheckpointSource(ParserConfig(g), transcript, func(start int64) (Heartbeats, error) {
+			return g.parseTranscriptWithPrefix(ctx, transcript, "", start)
 		})
 		if err != nil {
 			logger.Warnf("failed parsing claude transcript %q: %s", transcript, err)
@@ -604,16 +607,13 @@ func (Claude) subscriptionPlanFromConfig(path string) (string, error) {
 	return claudeNormalizeSubscriptionPlan(config.OAuthAccount.OrganizationType), nil
 }
 
-func (g Claude) parseTranscript(ctx context.Context, transcript string) (Heartbeats, error) {
-	return g.parseTranscriptWithPrefix(ctx, transcript, "")
-}
-
 // parseTranscriptWithPrefix parses a transcript looking up each line's cutoff
 // under sessionPrefix+sessionID. Callers that rewrite AISession afterwards
 // (like OpenClaude) must pass that same prefix so the lookup matches the
-// session id recorded in the checkpoint.
+// session id recorded in the checkpoint. Reading starts at byte offset start,
+// skipping the partial line there.
 func (g Claude) parseTranscriptWithPrefix(
-	ctx context.Context, transcript, sessionPrefix string,
+	ctx context.Context, transcript, sessionPrefix string, start int64,
 ) (Heartbeats, error) {
 	logger := log.Extract(ctx)
 
@@ -624,15 +624,10 @@ func (g Claude) parseTranscriptWithPrefix(
 	}
 	defer fh.Close() // nolint:errcheck,gosec
 
-	info, err := fh.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("failed to stat claude transcript %q: %s", transcript, err)
-	}
-
 	skipFirstLine := false
 
-	if info.Size() > maxTranscriptLineSize {
-		if _, err := fh.Seek(info.Size()-maxTranscriptLineSize, 0); err != nil {
+	if start > 0 {
+		if _, err := fh.Seek(start, 0); err != nil {
 			return nil, fmt.Errorf("failed to seek claude transcript %q: %s", transcript, err)
 		}
 
@@ -1358,7 +1353,7 @@ func (r toolUseResult) appLineChanges() int {
 }
 
 func claudePromptLength(logLine claudeLogLine) int {
-	if logLine.IsSideChain != nil && *logLine.IsSideChain || logLine.IsMeta {
+	if logLine.IsSideChain != nil && *logLine.IsSideChain || logLine.IsMeta || logLine.IsCompactSummary {
 		return 0
 	}
 
@@ -1386,6 +1381,11 @@ func claudePromptLength(logLine claudeLogLine) int {
 func claudePromptTextLength(text string) int {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
+		return 0
+	}
+
+	// Claude Code writes these markers itself when the user presses Escape.
+	if trimmed == "[Request interrupted by user]" || trimmed == "[Request interrupted by user for tool use]" {
 		return 0
 	}
 
