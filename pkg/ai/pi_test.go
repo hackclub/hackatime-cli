@@ -230,6 +230,78 @@ func TestPiParse(t *testing.T) {
 	assert.True(t, *got[3].IsWrite)
 }
 
+func TestPiParse_UsesPiCodingAgentDir(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	// Pi expands a leading ~ in PI_CODING_AGENT_DIR itself.
+	t.Setenv("PI_CODING_AGENT_DIR", "~/alt-pi")
+
+	sessionsDir := filepath.Join(home, "alt-pi", "sessions", "--tmp-project--")
+	require.NoError(t, os.MkdirAll(sessionsDir, 0o755))
+
+	transcript := strings.Join([]string{
+		`{"type":"session","version":3,"id":"session-1","timestamp":"2026-12-14T18:21:15.415Z","cwd":"/tmp/project"}`,
+		`{"type":"message","id":"82bd2979","timestamp":"2026-12-14T18:21:21.326Z",` +
+			`"message":{"role":"user","content":[{"type":"text","text":"make pi file"}],"timestamp":1797272481321}}`,
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(sessionsDir, "2026-12-14T18-21-15-415Z_session-1.jsonl"),
+		[]byte(transcript), 0o644))
+
+	got, err := ai.Pi{After: time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)}.Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, len("make pi file"), got[0].AIPromptLength)
+}
+
+func TestPiParse_ResolvesAtAndTildeToolPaths(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	projectDir := filepath.Join(home, "project")
+	sessionsDir := filepath.Join(home, ".pi", "agent", "sessions", "--project--")
+	require.NoError(t, os.MkdirAll(sessionsDir, 0o755))
+
+	// Pi strips a leading @ from tool paths and expands a leading ~.
+	call := func(id, ts, path string) string {
+		return `{"type":"message","id":"a` + id + `","timestamp":"` + ts + `","message":{"role":"assistant",` +
+			`"content":[{"type":"toolCall","id":"call_` + id + `","name":"read","arguments":{"path":"` + path + `"}}],` +
+			`"provider":"mock","model":"mock-model"}}`
+	}
+	result := func(id, ts string) string {
+		return `{"type":"message","id":"r` + id + `","timestamp":"` + ts + `","message":{"role":"toolResult",` +
+			`"toolCallId":"call_` + id + `","toolName":"read","content":[{"type":"text","text":"x = 1\n"}],"isError":false}}`
+	}
+	transcript := strings.Join([]string{
+		`{"type":"session","version":3,"id":"session-1","timestamp":"2026-12-14T18:02:10.000Z","cwd":"` +
+			filepath.ToSlash(projectDir) + `"}`,
+		call("1", "2026-12-14T18:02:19.099Z", "@maths.py"),
+		result("1", "2026-12-14T18:02:19.113Z"),
+		call("2", "2026-12-14T18:02:27.549Z", "~/project/stats.py"),
+		result("2", "2026-12-14T18:02:27.552Z"),
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(sessionsDir, "2026-12-14T18-02-10-000Z_session-1.jsonl"),
+		[]byte(transcript), 0o644))
+
+	got, err := ai.Pi{After: time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)}.Parse(ctx)
+	require.NoError(t, err)
+
+	var files []string
+	for _, h := range got {
+		files = append(files, filepath.ToSlash(h.Entity))
+	}
+
+	assert.Equal(t, []string{
+		filepath.ToSlash(filepath.Join(projectDir, "maths.py")),
+		filepath.ToSlash(filepath.Join(projectDir, "stats.py")),
+	}, files)
+}
+
 func TestPiParse_IgnoresFolderPaths(t *testing.T) {
 	ctx := context.Background()
 
