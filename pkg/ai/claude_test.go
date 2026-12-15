@@ -1056,6 +1056,38 @@ func TestClaudeParse_UserMessageContentAsPlainStringSystemReminder(t *testing.T)
 	assert.Empty(t, got)
 }
 
+func TestClaudeParse_CompactSummaryIsNotAPrompt(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	transcriptDir := filepath.Join(home, ".claude", "projects", "sample-project")
+	require.NoError(t, os.MkdirAll(transcriptDir, 0o755))
+
+	// After /compact, Claude Code writes its summary as a user message.
+	transcript := strings.Join([]string{
+		`{"timestamp":"2026-03-18T11:45:00Z","sessionId":"claude-session","version":"2.1.346",` +
+			`"cwd":"/tmp","isSidechain":false,"type":"user","isCompactSummary":true,"isVisibleInTranscriptOnly":true,` +
+			`"message":{"role":"user","content":"This session is being continued from a previous conversation ` +
+			`that ran out of context. The summary below covers the earlier portion of the conversation."}}`,
+		`{"timestamp":"2026-03-18T11:46:00Z","sessionId":"claude-session","version":"2.1.346",` +
+			`"cwd":"/tmp","isSidechain":false,"type":"user","message":{"role":"user","content":"thanks"}}`,
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, "session.jsonl"), []byte(transcript), 0o644))
+
+	parser := ai.Claude{
+		After:             time.Date(2026, 3, 18, 11, 0, 0, 0, time.UTC),
+		FallbackUserAgent: "plugin/0.0.1",
+	}
+
+	got, err := parser.Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, len("thanks"), got[0].AIPromptLength)
+}
+
 func TestClaudeParse_InterruptMarkersAreNotPrompts(t *testing.T) {
 	ctx := context.Background()
 

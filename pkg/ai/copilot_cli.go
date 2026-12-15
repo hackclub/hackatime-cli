@@ -166,13 +166,28 @@ func (g Copilot) cliHeartbeats(ctx context.Context) ([]copilotTimedHeartbeat, er
 	return timed, nil
 }
 
-func (g Copilot) cliTranscriptPaths(ctx context.Context) ([]string, error) {
-	home, err := ini.UserHomeDir(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find user home dir: %s", err)
+// copilotHomeDir returns COPILOT_HOME when set, as Copilot CLI uses it in
+// place of ~/.copilot, and ~/.copilot otherwise.
+func copilotHomeDir(ctx context.Context) (string, error) {
+	if configured := strings.TrimSpace(os.Getenv("COPILOT_HOME")); configured != "" {
+		return filepath.Abs(configured)
 	}
 
-	sessionsDir := filepath.Join(home, ".copilot", "session-state")
+	home, err := ini.UserHomeDir(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to find user home dir: %s", err)
+	}
+
+	return filepath.Join(home, ".copilot"), nil
+}
+
+func (g Copilot) cliTranscriptPaths(ctx context.Context) ([]string, error) {
+	copilotHome, err := copilotHomeDir(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	sessionsDir := filepath.Join(copilotHome, "session-state")
 
 	entries, err := os.ReadDir(sessionsDir)
 	if err != nil {
@@ -840,7 +855,24 @@ func (g Copilot) shouldTrackCLIPath(path string) bool {
 
 func (Copilot) isCLIPlanFile(path string) bool {
 	normalized := copilotCLIPathID(path)
-	return copilotCLIPlanFilePattern.MatchString(normalized)
+	if copilotCLIPlanFilePattern.MatchString(normalized) {
+		return true
+	}
+
+	// Plans live in the session folder, which moves with COPILOT_HOME.
+	configured := strings.TrimSpace(os.Getenv("COPILOT_HOME"))
+	if configured == "" {
+		return false
+	}
+
+	rel, err := filepath.Rel(filepath.Join(configured, "session-state"), path)
+	if err != nil {
+		return false
+	}
+
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+
+	return len(parts) == 2 && parts[0] != ".." && parts[1] == "plan.md"
 }
 
 func copilotCLIPathID(path string) string {

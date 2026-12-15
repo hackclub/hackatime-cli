@@ -101,7 +101,7 @@ type (
 		Kind int               `json:"kind"`
 		K    []json.RawMessage `json:"k"`
 		V    json.RawMessage   `json:"v"`
-		I    int               `json:"i"`
+		I    *int              `json:"i"`
 	}
 
 	copilotEditState struct {
@@ -567,7 +567,7 @@ func (g Copilot) applyJSONLInsert(session *copilotSession, patch copilotJSONLPat
 		if err := json.Unmarshal(patch.V, &requests); err == nil {
 			session.Requests = g.insertRequests(
 				session.Requests,
-				patch.I,
+				patch.insertIndex(),
 				requests,
 			)
 		}
@@ -590,11 +590,21 @@ func (g Copilot) applyJSONLInsert(session *copilotSession, patch copilotJSONLPat
 		if err := json.Unmarshal(patch.V, &items); err == nil {
 			session.Requests[idx].Response = g.insertResponses(
 				session.Requests[idx].Response,
-				patch.I,
+				patch.insertIndex(),
 				items,
 			)
 		}
 	}
+}
+
+// insertIndex returns where a push inserts its values. VS Code omits "i"
+// when it appends, so a missing index means the end of the list.
+func (p copilotJSONLPatch) insertIndex() int {
+	if p.I == nil {
+		return -1
+	}
+
+	return *p.I
 }
 
 func (Copilot) insertRequests(existing []copilotRequest, index int, incoming []copilotRequest) []copilotRequest {

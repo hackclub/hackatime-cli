@@ -1949,6 +1949,54 @@ func TestQueue_DeleteDuplicates(t *testing.T) {
 	assert.Contains(t, remaining, hh[3])
 }
 
+func TestQueue_DeleteDuplicates_KeepsHeartbeatsWithCounts(t *testing.T) {
+	db, cleanup := initDB(t)
+	defer cleanup()
+
+	// An AI parser sends a read, a write with its line changes and a prompt
+	// with its tokens for the same file within one second.
+	hh := []heartbeat.Heartbeat{
+		{Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000, IsWrite: heartbeat.PointerTo(false)},
+		{
+			Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000, IsWrite: heartbeat.PointerTo(true),
+			AILineChanges: heartbeat.PointerTo(2),
+		},
+		{
+			Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000.5,
+			AIPromptLength: 19, AIInputTokens: 20, AIOutputTokens: 20,
+		},
+		{
+			Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000.6,
+			HumanLineChanges: heartbeat.PointerTo(1),
+		},
+		{Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000.7},
+	}
+
+	tx, err := db.Begin(true)
+	require.NoError(t, err)
+
+	q := offline.NewQueue(tx)
+	q.Bucket = "test_bucket"
+	require.NoError(t, q.PushMany(hh))
+	require.NoError(t, tx.Commit())
+
+	tx, err = db.Begin(true)
+	require.NoError(t, err)
+
+	q = offline.NewQueue(tx)
+	q.Bucket = "test_bucket"
+	deleted, err := q.DeleteDuplicates()
+	require.NoError(t, err)
+
+	remaining, err := q.ReadMany(10)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+
+	// Only the plain heartbeat with nothing to count is a duplicate.
+	assert.Equal(t, 1, deleted)
+	assert.ElementsMatch(t, hh[:4], remaining)
+}
+
 func TestQueue_DeleteDuplicates_ChecksAllKeptTimesWithSymmetricWindow(t *testing.T) {
 	db, cleanup := initDB(t)
 	defer cleanup()

@@ -19,12 +19,12 @@ type copilotUsageRow struct {
 }
 
 func (g Copilot) reconcileSQLiteUsage(ctx context.Context, timed []copilotTimedHeartbeat) ([]copilotTimedHeartbeat, error) {
-	home, err := aiUserHome(ctx)
+	copilotHome, err := copilotHomeDir(ctx)
 	if err != nil {
 		return timed, err
 	}
 
-	path := filepath.Join(home, ".copilot", "session-store.db")
+	path := filepath.Join(copilotHome, "session-store.db")
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return timed, nil
 	}

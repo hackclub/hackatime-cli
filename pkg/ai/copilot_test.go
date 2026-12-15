@@ -333,6 +333,40 @@ func TestCopilotParseJSONLSession(t *testing.T) {
 	assert.Zero(t, got[2].AIPromptLength)
 }
 
+func TestCopilotParseJSONLSession_PushWithoutIndexAppends(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	workspaceDir := filepath.Join(home, "Library", "Application Support", "Code", "User", "workspaceStorage", "workspace-7")
+	require.NoError(t, os.MkdirAll(filepath.Join(workspaceDir, "chatSessions"), 0o755))
+
+	// VS Code omits "i" when it pushes a new request to the end of the list,
+	// then sets fields on it by its index.
+	lines := []string{
+		`{"kind":0,"v":{"version":3,"creationDate":1771000000000,"sessionId":"session-7","requests":[` +
+			`{"requestId":"request-a","timestamp":1771000001000,"message":{"text":"First"},` +
+			`"result":{"metadata":{"usage":{"promptTokens":100,"completionTokens":10}}}}]}}`,
+		`{"kind":2,"k":["requests"],"v":[{"requestId":"request-b","timestamp":1771000002000,"message":{"text":"Second"}}]}`,
+		`{"kind":2,"k":["requests"],"v":[{"requestId":"request-c","timestamp":1771000003000,"message":{"text":"Third"}}]}`,
+		`{"kind":1,"k":["requests",2,"result"],"v":{"metadata":{"usage":{"promptTokens":300,"completionTokens":30}}}}`,
+	}
+	sessionPath := filepath.Join(workspaceDir, "chatSessions", "session-7.jsonl")
+	require.NoError(t, os.WriteFile(sessionPath, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
+
+	got, err := ai.Copilot{After: time.Unix(1771000000, 0)}.Parse(t.Context())
+	require.NoError(t, err)
+
+	var input, output int64
+	for _, h := range got {
+		input += h.AIInputTokens
+		output += h.AIOutputTokens
+	}
+
+	assert.Equal(t, int64(400), input)
+	assert.Equal(t, int64(40), output)
+}
+
 func TestCopilotParseJSONLSession_IgnoresStringVariableValues(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -601,6 +635,63 @@ func TestCopilotParseCLISessionEvents(t *testing.T) {
 	for _, h := range got {
 		assert.NotEqual(t, planPath, h.Entity)
 		assert.NotEqual(t, windowsPlanPath, h.Entity)
+	}
+}
+
+func TestCopilotParseCLISessionEvents_UsesCopilotHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	// COPILOT_HOME replaces ~/.copilot, including the session-state folder.
+	copilotHome := filepath.Join(home, "alt-copilot")
+	t.Setenv("COPILOT_HOME", copilotHome)
+
+	sessionID := "cli-session-home"
+	projectDir := filepath.Join(home, "project")
+	readmePath := filepath.Join(projectDir, "README.md")
+	planPath := filepath.Join(copilotHome, "session-state", sessionID, "plan.md")
+	eventsPath := filepath.Join(copilotHome, "session-state", sessionID, "events.jsonl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(eventsPath), 0o755))
+
+	edit := func(id, ts string, path string) []map[string]any {
+		return []map[string]any{
+			{"type": "tool.execution_start", "timestamp": ts, "data": map[string]any{
+				"toolCallId": id, "toolName": "apply_patch",
+			}},
+			{"type": "tool.execution_complete", "timestamp": ts, "data": map[string]any{
+				"toolCallId": id, "success": true, "toolTelemetry": map[string]any{
+					"restrictedProperties": map[string]any{"filePaths": jsonEncodedString(t, []string{path})},
+					"metrics":              map[string]any{"linesAdded": 1, "linesRemoved": 0},
+				},
+			}},
+		}
+	}
+	events := []map[string]any{
+		{"type": "session.start", "timestamp": "2026-06-14T12:00:00Z", "data": map[string]any{
+			"sessionId": sessionID, "copilotVersion": "1.0.114", "context": map[string]any{"cwd": projectDir},
+		}},
+		{"type": "user.message", "timestamp": "2026-06-14T12:00:01Z", "data": map[string]any{"content": "Update README"}},
+	}
+	events = append(events, edit("tool-1", "2026-06-14T12:00:02Z", readmePath)...)
+	events = append(events, edit("tool-plan", "2026-06-14T12:00:03Z", planPath)...)
+	writeCopilotCLIEvents(t, eventsPath, events)
+
+	got, err := (ai.Copilot{After: time.Date(2026, 6, 14, 11, 0, 0, 0, time.UTC)}).Parse(t.Context())
+	require.NoError(t, err)
+
+	var files []string
+
+	for _, h := range got {
+		if h.EntityType == heartbeat.FileType {
+			files = append(files, filepath.ToSlash(h.Entity))
+		}
+	}
+
+	require.NotEmpty(t, files)
+
+	for _, file := range files {
+		assert.Equal(t, filepath.ToSlash(readmePath), file)
 	}
 }
 

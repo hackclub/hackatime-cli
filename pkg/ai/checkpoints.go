@@ -377,9 +377,18 @@ type checkpointSource struct {
 
 // Cache only independent sources. Parsers that reconcile records across files
 // (for example Codex forks) must still visit those files together.
-func parseCheckpointSource(config ParserConfig, path string, parse func() (Heartbeats, error)) (Heartbeats, error) {
+//
+// parse receives the offset it may start reading from. A source seen for the
+// first time, or rewritten shorter, starts at 0 so its whole history is read.
+// A source that grew resumes one line-size window before its previous end, so
+// every new byte is read and the preceding context restores the parser state.
+func parseCheckpointSource(
+	config ParserConfig,
+	path string,
+	parse func(start int64) (Heartbeats, error),
+) (Heartbeats, error) {
 	if config.checkpoint == nil {
-		return parse()
+		return parse(0)
 	}
 
 	info, err := os.Stat(path)
@@ -390,11 +399,18 @@ func parseCheckpointSource(config ParserConfig, path string, parse func() (Heart
 	source := checkpointSource{Size: info.Size(), Modified: info.ModTime()}
 
 	state := config.checkpoint
-	if previous, ok := state.Sources[path]; ok && previous.Size == source.Size && previous.Modified.Equal(source.Modified) {
+	previous, ok := state.Sources[path]
+
+	if ok && previous.Size == source.Size && previous.Modified.Equal(source.Modified) {
 		return nil, nil
 	}
 
-	hh, err := parse()
+	start := int64(0)
+	if ok && previous.Size <= source.Size {
+		start = max(previous.Size-maxTranscriptLineSize, 0)
+	}
+
+	hh, err := parse(start)
 	if err != nil {
 		return nil, err
 	}

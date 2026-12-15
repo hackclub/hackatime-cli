@@ -82,6 +82,7 @@ type (
 		Type              *string                     `json:"type"`
 		Name              *string                     `json:"name"`
 		Input             *string                     `json:"input"`
+		Arguments         *string                     `json:"arguments"`
 		Message           *string                     `json:"message"`
 		Role              *string                     `json:"role"`
 		Status            json.RawMessage             `json:"status"`
@@ -732,6 +733,7 @@ func (s *codexParseState) trackTokenCount(logLine codexLogLine, after time.Time)
 		return
 	}
 
+	firstCount := s.lastUsageIdentity == ""
 	s.lastUsageIdentity = string(identity)
 	usage := info.TotalTokenUsage
 
@@ -756,6 +758,16 @@ func (s *codexParseState) trackTokenCount(logLine codexLogLine, after time.Time)
 
 	output := value(usage.OutputTokens)
 	if cumulative {
+		// A file's first total can include usage from before the file began,
+		// such as a fork's parent. Only the turn's own usage is new here.
+		if firstCount && info.LastTokenUsage != nil {
+			last := info.LastTokenUsage
+			lastCached := value(last.CachedInputTokens)
+			s.tokens.LastInput = max(input-max(value(last.InputTokens)-lastCached, 0), 0)
+			s.tokens.LastCachedInput = max(cachedInputTokens-lastCached, 0)
+			s.tokens.LastOutput = max(output-value(last.OutputTokens), 0)
+		}
+
 		s.tokens.CurrentInput, s.tokens.CurrentCachedInput, s.tokens.CurrentOutput = input, cachedInputTokens, output
 	} else {
 		s.tokens.CurrentInput += input
@@ -1112,7 +1124,7 @@ func (g Codex) handlePendingPatch(
 		if payload.Success == nil || !*payload.Success {
 			return nil, true
 		}
-	case "custom_tool_call_output":
+	case "custom_tool_call_output", "function_call_output":
 		delete(state.pendingPatches, callID)
 
 		if !codexToolCallSucceeded(payload.Output) {
@@ -1201,7 +1213,15 @@ func codexToolCallSucceeded(output json.RawMessage) bool {
 }
 
 func codexPatchInputs(payload codexPayload) []string {
-	if payload.Name == nil || payload.Input == nil {
+	if payload.Name == nil {
+		return nil
+	}
+
+	if *payload.Name == "exec_command" && payload.Arguments != nil {
+		return codexShellPatchInputs(*payload.Arguments)
+	}
+
+	if payload.Input == nil {
 		return nil
 	}
 
@@ -1248,6 +1268,29 @@ func codexExecPatchInputs(input string) []string {
 	}
 
 	return patches
+}
+
+// codexShellPatchInputs returns the patch from an exec_command call that runs
+// apply_patch, such as apply_patch <<'PATCH' ... PATCH.
+func codexShellPatchInputs(arguments string) []string {
+	var args struct {
+		Cmd string `json:"cmd"`
+	}
+	if json.Unmarshal([]byte(arguments), &args) != nil ||
+		!strings.HasPrefix(strings.TrimSpace(args.Cmd), "apply_patch") {
+		return nil
+	}
+
+	const endPatch = "*** End Patch"
+
+	begin := strings.Index(args.Cmd, "*** Begin Patch")
+	end := strings.Index(args.Cmd, endPatch)
+
+	if begin == -1 || end < begin {
+		return nil
+	}
+
+	return []string{args.Cmd[begin : end+len(endPatch)]}
 }
 
 func codexDecodePatch(encoded string) string {
@@ -1600,6 +1643,11 @@ func (g Codex) userMessageHeartbeat(
 func codexUserMessageText(text string) string {
 	trimmed := codexStripHarnessPrefix(text)
 	if trimmed == "" {
+		return ""
+	}
+
+	// Codex injects the project's AGENTS.md as a user message of its own.
+	if strings.HasPrefix(trimmed, "# AGENTS.md instructions for ") {
 		return ""
 	}
 
