@@ -1603,6 +1603,11 @@ func codexUserMessageText(text string) string {
 		return ""
 	}
 
+	// Codex injects the project's AGENTS.md as a user message of its own.
+	if strings.HasPrefix(trimmed, "# AGENTS.md instructions for ") {
+		return ""
+	}
+
 	const requestPrefix = "## My request for Codex:"
 	if strings.Contains(trimmed, "# Context from my IDE setup:") {
 		if _, request, ok := strings.Cut(trimmed, requestPrefix); ok {
