@@ -355,7 +355,7 @@ func (g OpenCode) parseSQLiteDB(ctx context.Context, dbPath string) (Heartbeats,
 	}
 
 	if slices.Contains(tables, sessionsTable) && slices.Contains(tables, "session_message") {
-		current, migrated, err = g.parseSQLiteV2(ctx, db, sessionsTable)
+		current, migrated, err = g.parseSQLiteV2(ctx, db, sessionsTable, slices.Contains(tables, "session_part"))
 		parseErr = errors.Join(parseErr, err)
 
 		if g.v2Sessions != nil {
