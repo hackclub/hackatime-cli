@@ -96,7 +96,7 @@ func parseGenericAIProvider(ctx context.Context, provider genericAIProvider) (He
 	logger := log.Extract(ctx)
 
 	for _, path := range paths {
-		parsed, err := parseCheckpointSource(provider.config, path, func() (Heartbeats, error) {
+		parsed, err := parseCheckpointSource(provider.config, path, func(int64) (Heartbeats, error) {
 			return parseGenericAITranscript(ctx, provider, path)
 		})
 		if err != nil {
