@@ -56,6 +56,9 @@ type genericAIEvent struct {
 	lineChanges   *int
 	isWrite       bool
 	tokensFound   bool
+	// fileOnce drops the file activity of a record already seen, for providers
+	// that rewrite a whole conversation in one row each time it grows.
+	fileOnce bool
 }
 
 type genericAISessionState struct {
@@ -591,6 +594,10 @@ func genericAIHeartbeatsFromEvents(
 		_, observed := parseState.Records[event.recordID]
 
 		event = genericAIRecordDelta(event, parseState)
+		if event.fileOnce && observed {
+			event.filePath, event.toolName, event.lineChanges = "", "", nil
+		}
+
 		if event.observeGrowth && observed && (event.input > 0 || event.cachedInput > 0 || event.output > 0) {
 			event.timestamp = time.Now().UTC()
 			insideCutoff = timestampAtOrAfterCutoff(event.timestamp, provider.config.sessionAfter(event.sessionID))

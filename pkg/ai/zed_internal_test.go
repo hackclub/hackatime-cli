@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestZedParseZstdThread(t *testing.T) {
+func TestZedParseThread(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -37,60 +38,96 @@ func TestZedParseZstdThread(t *testing.T) {
 	)`)
 	require.NoError(t, err)
 
-	file := filepath.Join(home, "project", "main.py")
-	content := "a = 1\nb = 2\n"
-	thread, err := json.Marshal(map[string]any{
-		"title": "Add main",
-		"messages": []any{
-			map[string]any{"User": map[string]any{"id": "user-1", "content": []any{map[string]any{"Text": "Add main.py"}}}},
-			map[string]any{"Agent": map[string]any{
-				"content": []any{map[string]any{"ToolUse": map[string]any{
-					"id": "call-1", "name": "write_file",
-					"input": map[string]any{"type": "json", "value": map[string]any{"path": file, "content": content}},
-				}}},
-				"tool_results": map[string]any{"call-1": map[string]any{
-					"tool_use_id": "call-1", "tool_name": "write_file", "is_error": false,
-					"output": map[string]any{"input_path": file, "new_text": content, "old_text": ""},
-				}},
-			}},
-		},
-		"updated_at":             "2026-06-14T12:00:05Z",
-		"cumulative_token_usage": map[string]any{"input_tokens": 120, "output_tokens": 30},
-		"model":                  map[string]any{"provider": "Mock", "model": "mock-model"},
-		"version":                "0.3.0",
-	})
-	require.NoError(t, err)
+	project := filepath.Join(home, "project")
+	mainFile := filepath.Join(project, "main.py")
+	otherFile := filepath.Join(project, "other.py")
 
-	// Zed stores each thread as zstd-compressed JSON and records that in data_type.
 	encoder, err := zstd.NewWriter(nil)
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, encoder.Close()) })
 
-	compressed := encoder.EncodeAll(thread, nil)
-	require.NoError(t, encoder.Close())
+	// Zed stores each thread as zstd-compressed JSON and rewrites the whole row
+	// as the thread grows. Tool paths start with the worktree's folder name.
+	user := func(id, text string) any {
+		return map[string]any{"User": map[string]any{"id": id, "content": []any{map[string]any{"Text": text}}}}
+	}
+	write := func(id, name, path, diff string) any {
+		return map[string]any{"Agent": map[string]any{
+			"content": []any{map[string]any{"ToolUse": map[string]any{
+				"id": id, "name": name, "input": map[string]any{"type": "json", "value": map[string]any{"path": path}},
+			}}},
+			"tool_results": map[string]any{id: map[string]any{
+				"tool_use_id": id, "tool_name": name, "is_error": false, "output": map[string]any{"diff": diff},
+			}},
+		}}
+	}
+	save := func(updatedAt string, messages []any, input, output int) {
+		thread, err := json.Marshal(map[string]any{
+			"title": "Done.", "messages": messages,
+			"cumulative_token_usage": map[string]any{"input_tokens": input, "output_tokens": output},
+			"model":                  map[string]any{"provider": "Mock", "model": "mock-model"},
+			"initial_project_snapshot": map[string]any{
+				"worktree_snapshots": []any{map[string]any{"worktree_path": project}},
+			},
+			"version": "0.3.0",
+		})
+		require.NoError(t, err)
 
-	_, err = db.Exec(`INSERT INTO threads VALUES (?, ?, ?, ?, ?)`,
-		"thread-1", "Add main", "2026-06-14T12:00:05Z", "zstd", compressed)
-	require.NoError(t, err)
-
-	got, err := Zed{After: time.Date(2026, 6, 14, 11, 0, 0, 0, time.UTC)}.Parse(t.Context())
-	require.NoError(t, err)
-
-	var (
-		wrote         bool
-		input, output int64
-	)
-
-	for _, h := range got {
-		input += h.AIInputTokens
-		output += h.AIOutputTokens
-
-		sameFile := filepath.ToSlash(h.Entity) == filepath.ToSlash(file)
-		if h.EntityType == heartbeat.FileType && sameFile && h.IsWrite != nil && *h.IsWrite {
-			wrote = true
-		}
+		_, err = db.Exec(`INSERT OR REPLACE INTO threads VALUES (?, ?, ?, ?, ?)`,
+			"thread-1", "Done.", updatedAt, "zstd", encoder.EncodeAll(thread, nil))
+		require.NoError(t, err)
 	}
 
-	assert.True(t, wrote, "expected a write heartbeat for %s in %#v", file, got)
-	assert.Equal(t, int64(120), input)
-	assert.Equal(t, int64(30), output)
+	type activity struct {
+		files         map[string]int
+		prompts       []int
+		input, output int64
+	}
+
+	parse := func() activity {
+		got, err := Zed{After: time.Date(2026, 6, 14, 11, 0, 0, 0, time.UTC)}.Parse(t.Context())
+		require.NoError(t, err)
+
+		result := activity{files: map[string]int{}}
+
+		for _, h := range got {
+			result.input += h.AIInputTokens
+			result.output += h.AIOutputTokens
+
+			if h.AIPromptLength > 0 {
+				result.prompts = append(result.prompts, h.AIPromptLength)
+			}
+
+			if h.EntityType == heartbeat.FileType && h.IsWrite != nil && *h.IsWrite && h.AILineChanges != nil {
+				result.files[filepath.FromSlash(h.Entity)] += *h.AILineChanges
+			}
+		}
+
+		return result
+	}
+
+	first := []any{
+		user("u1", "Add main.py"),
+		write("call-1", "write_file", "project/main.py", "@@ -0,0 +1,2 @@\n+a = 1\n+b = 2\n"),
+	}
+	save("2026-06-14T12:00:05Z", first, 120, 30)
+
+	got := parse()
+	assert.Equal(t, map[string]int{mainFile: 2}, got.files)
+	assert.Equal(t, []int{len("Add main.py")}, got.prompts)
+	assert.Equal(t, int64(120), got.input)
+	assert.Equal(t, int64(30), got.output)
+
+	second := append(slices.Clone(first),
+		user("u2", "Now other"),
+		write("call-2", "edit_file", "project/other.py", "@@ -1 +1 @@\n-x\n+y\n"),
+	)
+	save("2026-06-14T12:10:00Z", second, 320, 70)
+
+	// Only the new prompt, its edit and the growth in the thread's tokens are new.
+	got = parse()
+	assert.Equal(t, map[string]int{otherFile: 2}, got.files)
+	assert.Equal(t, []int{len("Now other")}, got.prompts)
+	assert.Equal(t, int64(200), got.input)
+	assert.Equal(t, int64(40), got.output)
 }
