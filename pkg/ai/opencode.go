@@ -92,6 +92,10 @@ type (
 		Input      json.RawMessage `json:"input"`
 		Metadata   json.RawMessage `json:"metadata"`
 		Structured json.RawMessage `json:"structured"`
+		Content    []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
 	}
 
 	openCodeMessageWithParts struct {
@@ -1130,6 +1134,13 @@ func (g OpenCode) writeHeartbeats(
 	var metadata openCodeWriteMetadata
 	if err := json.Unmarshal(state.Metadata, &metadata); err != nil || !metadata.Exists {
 		lineChanges = countStringLines(input.Content)
+	}
+
+	// OpenCode 2.4 has no exists flag; it says "Wrote" only for an existing file.
+	for _, content := range state.Content {
+		if content.Type == "text" && strings.HasPrefix(content.Text, "Wrote file successfully: ") {
+			lineChanges = 0
+		}
 	}
 
 	var output struct {

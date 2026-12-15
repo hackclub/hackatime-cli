@@ -90,6 +90,33 @@ func TestOpenCodeV2PatchTool(t *testing.T) {
 	}
 }
 
+func TestOpenCodeV2WriteOutput(t *testing.T) {
+	// OpenCode 2.4 write results carry no exists flag or structured output.
+	// The text says "Wrote" for an existing file and "Created" for a new one.
+	for _, tt := range []struct {
+		output  string
+		changes int
+	}{
+		{"Wrote file successfully: notes.txt", 0},
+		{"Created file successfully: notes.txt", 3},
+	} {
+		t.Run(tt.output, func(t *testing.T) {
+			raw := `{"agent":"build","model":{"id":"mock-model","providerID":"mock"},"content":[` +
+				`{"id":"call-1","type":"tool","name":"write","executed":false,"state":{"status":"completed",` +
+				`"input":{"path":"notes.txt","content":"one\ntwo\nthree"},` +
+				`"content":[{"type":"text","text":"` + tt.output + `"}],"metadata":{"truncated":false}}}]}`
+			message, ok := openCodeV2Message("msg-1", "session", "assistant", 1000, raw)
+			require.True(t, ok)
+
+			hh := (OpenCode{}).sessionHeartbeats(openCodeSessionInfo{ID: "session", Directory: "/project"},
+				[]openCodeMessageWithParts{message})
+			require.Len(t, hh, 2)
+			assert.Equal(t, "/project/notes.txt", filepath.ToSlash(hh[1].Entity))
+			assert.Equal(t, &tt.changes, hh[1].AILineChanges)
+		})
+	}
+}
+
 func TestOpenCodeV2SharedSessionTable(t *testing.T) {
 	home := updateTestHome(t)
 	dbPath := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
@@ -196,7 +223,7 @@ INSERT INTO session_part VALUES
  ('assistant-1', 'ses_24', 0, 'tool', 'call_1', 1800000001010, 1800000001020,
   '{"type":"tool","id":"call_1","name":"write","executed":false,
     "state":{"status":"completed","input":{"path":"stats.py","content":"x = 1\ny = 2"},
-      "content":[{"type":"text","text":"Wrote file successfully: stats.py"}],
+      "content":[{"type":"text","text":"Created file successfully: stats.py"}],
       "metadata":{"truncated":false}},
     "time":{"created":1800000001010,"ran":1800000001015,"completed":1800000001020}}'),
  ('assistant-2', 'ses_24', 0, 'text', NULL, 1800000002010, 1800000002010,
