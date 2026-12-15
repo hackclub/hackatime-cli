@@ -674,9 +674,16 @@ func piStringValue(values map[string]interface{}, key string) string {
 }
 
 func piAbsPath(path string, cwd string) string {
-	path = strings.TrimSpace(path)
+	// Pi's tools strip a leading @ (from @file mentions) and expand a leading ~.
+	path = strings.TrimPrefix(strings.TrimSpace(path), "@")
 	if path == "" {
 		return ""
+	}
+
+	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, path[1:])
+		}
 	}
 
 	if filepath.IsAbs(path) {
