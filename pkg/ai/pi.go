@@ -509,7 +509,7 @@ func (g Pi) toolResultHeartbeat(
 		return nil
 	}
 
-	filePath := piToolPath(msg, call.Arguments, cwd)
+	filePath := piToolPath(toolName, msg, call.Arguments, cwd)
 	if filePath == "" {
 		return nil
 	}
@@ -583,11 +583,23 @@ func (Pi) piTokenCounts(line piLogLine, tokens heartbeat.AITokens, after time.Ti
 	return tokens
 }
 
-func piToolPath(msg piMessage, args map[string]interface{}, cwd string) string {
+func piToolPath(toolName string, msg piMessage, args map[string]interface{}, cwd string) string {
+	// ls, find and grep take a folder or search root, not a file.
+	switch strings.ToLower(toolName) {
+	case "ls", "find", "grep":
+		return ""
+	}
+
 	for _, key := range []string{"filePath", "path", "targetFile", "target_file"} {
 		if value := piStringValue(args, key); value != "" {
 			return piAbsPath(value, cwd)
 		}
+	}
+
+	// Only write tools report the file they changed in their output. Other
+	// output, such as bash, can mention any path.
+	if !piIsWriteTool(toolName) {
+		return ""
 	}
 
 	for _, block := range msg.Content {

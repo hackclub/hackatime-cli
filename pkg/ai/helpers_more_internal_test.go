@@ -890,13 +890,13 @@ func TestQwenCodeHelperBranches(t *testing.T) {
 func TestPiHelperBranches(t *testing.T) {
 	base := t.TempDir()
 	pathFromArg := filepath.Join(base, "arg.go")
-	assert.Equal(t, pathFromArg, piToolPath(piMessage{}, map[string]interface{}{"target_file": "arg.go"}, base))
+	assert.Equal(t, pathFromArg, piToolPath("read", piMessage{}, map[string]interface{}{"target_file": "arg.go"}, base))
 
 	successPath := filepath.Join(base, "created.go")
-	assert.Equal(t, successPath, piToolPath(piMessage{
+	assert.Equal(t, successPath, piToolPath("write", piMessage{
 		Content: []piContentBlock{{Type: "text", Text: "Successfully wrote file to " + successPath}},
 	}, nil, ""))
-	assert.Empty(t, piToolPath(piMessage{Content: []piContentBlock{{Type: "image", Text: successPath}}}, nil, ""))
+	assert.Empty(t, piToolPath("write", piMessage{Content: []piContentBlock{{Type: "image", Text: successPath}}}, nil, ""))
 
 	changes, ok := Pi{}.toolLineChanges("edit", piMessage{
 		Details: json.RawMessage(`{"diff":"--- a\n+++ b\n-old\n+new\n+extra"}`),
