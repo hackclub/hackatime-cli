@@ -39,7 +39,9 @@ func (g OpenClaude) Parse(ctx context.Context) (Heartbeats, error) {
 	}
 
 	for _, path := range paths {
-		parsed, err := claude.parseTranscriptWithPrefix(ctx, path, "openclaude:")
+		parsed, err := parseCheckpointSource(ParserConfig(g), path, func(start int64) (Heartbeats, error) {
+			return claude.parseTranscriptWithPrefix(ctx, path, "openclaude:", start)
+		})
 		if err != nil {
 			return nil, err
 		}
