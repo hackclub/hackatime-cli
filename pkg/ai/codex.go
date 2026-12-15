@@ -733,6 +733,7 @@ func (s *codexParseState) trackTokenCount(logLine codexLogLine, after time.Time)
 		return
 	}
 
+	firstCount := s.lastUsageIdentity == ""
 	s.lastUsageIdentity = string(identity)
 	usage := info.TotalTokenUsage
 
@@ -757,6 +758,16 @@ func (s *codexParseState) trackTokenCount(logLine codexLogLine, after time.Time)
 
 	output := value(usage.OutputTokens)
 	if cumulative {
+		// A file's first total can include usage from before the file began,
+		// such as a fork's parent. Only the turn's own usage is new here.
+		if firstCount && info.LastTokenUsage != nil {
+			last := info.LastTokenUsage
+			lastCached := value(last.CachedInputTokens)
+			s.tokens.LastInput = max(input-max(value(last.InputTokens)-lastCached, 0), 0)
+			s.tokens.LastCachedInput = max(cachedInputTokens-lastCached, 0)
+			s.tokens.LastOutput = max(output-value(last.OutputTokens), 0)
+		}
+
 		s.tokens.CurrentInput, s.tokens.CurrentCachedInput, s.tokens.CurrentOutput = input, cachedInputTokens, output
 	} else {
 		s.tokens.CurrentInput += input
