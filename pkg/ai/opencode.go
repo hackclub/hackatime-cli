@@ -136,6 +136,8 @@ type (
 		Files []struct {
 			Type      string `json:"type"`
 			FilePath  string `json:"filePath"`
+			File      string `json:"file"`   // OpenCode 2.4 patch tool
+			Status    string `json:"status"` // OpenCode 2.4 patch tool
 			Patch     string `json:"patch"`
 			Additions int    `json:"additions"`
 			Deletions int    `json:"deletions"`
@@ -1068,7 +1070,7 @@ func (g OpenCode) toolHeartbeats(
 		return g.editHeartbeats(version, model, sessionID, cwd, timestamp, *part.State)
 	case "write":
 		return g.writeHeartbeats(version, model, sessionID, cwd, timestamp, *part.State)
-	case "apply_patch":
+	case "apply_patch", "patch":
 		return g.applyPatchHeartbeats(version, model, sessionID, cwd, timestamp, *part.State)
 	default:
 		return nil
@@ -1157,7 +1159,7 @@ func (g OpenCode) applyPatchHeartbeats(
 		var heartbeats Heartbeats
 
 		for _, file := range metadata.Files {
-			filePath := openCodeResolvePath(cwd, file.FilePath)
+			filePath := openCodeResolvePath(cwd, firstNonEmptyString(file.FilePath, file.File))
 			heartbeats = append(heartbeats, g.fileHeartbeat(
 				version,
 				model,
@@ -1166,7 +1168,7 @@ func (g OpenCode) applyPatchHeartbeats(
 				file.Additions-file.Deletions,
 				timestamp,
 			))
-			heartbeats[len(heartbeats)-1].IsUnsavedEntity = file.Type == "delete"
+			heartbeats[len(heartbeats)-1].IsUnsavedEntity = file.Type == "delete" || file.Status == "deleted"
 		}
 
 		return heartbeats

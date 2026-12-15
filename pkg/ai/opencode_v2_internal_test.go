@@ -59,6 +59,37 @@ func TestOpenCodeV2Tools(t *testing.T) {
 	}
 }
 
+func TestOpenCodeV2PatchTool(t *testing.T) {
+	// OpenCode 2.4 gives GPT models a "patch" tool instead of apply_patch. Its
+	// per-file counts are in metadata.files, keyed by file and status.
+	raw := `{"agent":"build","model":{"id":"gpt-5.1-codex","providerID":"mock"},"content":[` +
+		`{"id":"call-1","type":"tool","name":"patch","executed":false,"state":{"status":"completed",` +
+		`"input":{"patchText":"*** Begin Patch\n*** Delete File: gone.py\n*** End Patch"},` +
+		`"content":[{"type":"text","text":"Success. Updated the following files:\nM maths.py\nA added.py\nD gone.py"}],` +
+		`"metadata":{"files":[` +
+		`{"file":"maths.py","patch":"","status":"modified","additions":4,"deletions":1},` +
+		`{"file":"added.py","patch":"","status":"added","additions":2,"deletions":0},` +
+		`{"file":"gone.py","patch":"","status":"deleted","additions":0,"deletions":3}],"truncated":false}}}]}`
+	message, ok := openCodeV2Message("msg-1", "session", "assistant", 1000, raw)
+	require.True(t, ok)
+
+	hh := (OpenCode{}).sessionHeartbeats(openCodeSessionInfo{ID: "session", Directory: "/project"},
+		[]openCodeMessageWithParts{message})
+	require.Len(t, hh, 4)
+
+	for i, want := range []struct {
+		file    string
+		changes int
+		deleted bool
+	}{{"maths.py", 3, false}, {"added.py", 2, false}, {"gone.py", -3, true}} {
+		h := hh[i+1]
+		assert.Equal(t, heartbeat.FileType, h.EntityType)
+		assert.Equal(t, "/project/"+want.file, filepath.ToSlash(h.Entity))
+		assert.Equal(t, &want.changes, h.AILineChanges)
+		assert.Equal(t, want.deleted, h.IsUnsavedEntity)
+	}
+}
+
 func TestOpenCodeV2SharedSessionTable(t *testing.T) {
 	home := updateTestHome(t)
 	dbPath := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
