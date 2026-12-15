@@ -122,7 +122,7 @@ func (g Pi) transcriptPaths(ctx context.Context) ([]string, error) {
 
 	// Pi reads PI_CODING_AGENT_DIR in place of ~/.pi/agent, expanding a leading ~.
 	agentDir := filepath.Join(home, ".pi", "agent")
-	if configured := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR")); configured != "" {
+	if configured := envOrDefault("PI_CODING_AGENT_DIR", ""); configured != "" {
 		if agentDir, err = qwenCodeResolveDir(configured, home); err != nil {
 			return nil, fmt.Errorf("failed to resolve PI_CODING_AGENT_DIR: %s", err)
 		}
