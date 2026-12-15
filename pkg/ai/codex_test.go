@@ -641,6 +641,14 @@ func TestCodexParse_SkipsHarnessInputWhenCalculatingPromptLength(t *testing.T) {
 			`{"type":"input_text","text":"<environment_context>\n  <cwd>/workspace/project</cwd>\n</environment_context>"}`,
 			`]}}`,
 		}, ""),
+		// Codex injects the project's AGENTS.md as its own user message.
+		strings.Join([]string{
+			`{"timestamp":"2026-04-15T04:14:05Z","type":"response_item",`,
+			`"payload":{"type":"message","role":"user","content":[`,
+			`{"type":"input_text","text":"# AGENTS.md instructions for /workspace/project\n\n<INSTRUCTIONS>\n`,
+			`# Rules\nAlways run the tests before you finish.\n</INSTRUCTIONS>"}`,
+			`]}}`,
+		}, ""),
 		strings.Join([]string{
 			`{"timestamp":"2026-04-15T04:14:06Z","type":"response_item",`,
 			`"payload":{"type":"message","role":"user","content":[`,
