@@ -222,13 +222,71 @@ func TestClaudeTranscriptPrefixUsesPrefixedSessionCutoff(t *testing.T) {
 
 	g := Claude(ParserConfig{checkpoint: p})
 
-	got, err := g.parseTranscriptWithPrefix(t.Context(), path, "openclaude:")
+	got, err := g.parseTranscriptWithPrefix(t.Context(), path, "openclaude:", 0)
 	require.NoError(t, err)
 	assert.Empty(t, got, "cutoff lookup must use the prefixed session id")
 
-	got, err = g.parseTranscriptWithPrefix(t.Context(), path, "")
+	got, err = g.parseTranscriptWithPrefix(t.Context(), path, "", 0)
 	require.NoError(t, err)
 	assert.NotEmpty(t, got, "unprefixed session has no cutoff beyond the floor")
+}
+
+func TestClaudeReadsWholeTranscriptOnFirstSync(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+
+	dir := filepath.Join(home, ".claude", "projects", "project")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	path := filepath.Join(dir, "s.jsonl")
+
+	// An edit followed by more than maxTranscriptLineSize of later lines, as
+	// when a long session is synced for the first time.
+	lines := []string{`{"timestamp":"2026-09-01T12:00:00Z","sessionId":"s","cwd":"/project",` +
+		`"toolUseResult":{"type":"create","filePath":"/project/early.go","content":"one\ntwo"}}`}
+
+	filler := strings.Repeat("x", 1<<20)
+	for i := 0; i < 11; i++ {
+		lines = append(lines, `{"timestamp":"2026-09-01T12:01:00Z","sessionId":"s","type":"system","content":"`+filler+`"}`)
+	}
+
+	lines = append(lines, `{"timestamp":"2026-09-01T12:02:00Z","sessionId":"s","cwd":"/project",`+
+		`"toolUseResult":{"type":"create","filePath":"/project/late.go","content":"three"}}`)
+	require.NoError(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
+
+	base := time.Date(2026, 9, 1, 11, 0, 0, 0, time.UTC)
+	p := &parserCheckpoint{Cutoff: base, global: base, Sessions: make(map[string]*sessionCheckpoint)}
+
+	got, err := Claude(ParserConfig{After: base, checkpoint: p}).Parse(t.Context())
+	require.NoError(t, err)
+
+	var files []string
+	for _, h := range got {
+		files = append(files, filepath.ToSlash(h.Entity))
+	}
+
+	assert.Contains(t, files, "/project/early.go")
+	assert.Contains(t, files, "/project/late.go")
+
+	// A later sync resumes near the previous end and still sees new lines.
+	fh, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = fh.WriteString(`{"timestamp":"2026-09-01T12:03:00Z","sessionId":"s","cwd":"/project",` +
+		`"toolUseResult":{"type":"create","filePath":"/project/next.go","content":"four"}}` + "\n")
+	require.NoError(t, err)
+	require.NoError(t, fh.Close())
+
+	got, err = Claude(ParserConfig{After: base, checkpoint: p}).Parse(t.Context())
+	require.NoError(t, err)
+
+	files = nil
+	for _, h := range got {
+		files = append(files, filepath.ToSlash(h.Entity))
+	}
+
+	assert.Contains(t, files, "/project/next.go")
+	assert.NotContains(t, files, "/project/early.go")
 }
 
 func TestAISyncFutureTimestampDoesNotWipeCheckpoints(t *testing.T) {
