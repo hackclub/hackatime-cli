@@ -230,6 +230,32 @@ func TestPiParse(t *testing.T) {
 	assert.True(t, *got[3].IsWrite)
 }
 
+func TestPiParse_UsesPiCodingAgentDir(t *testing.T) {
+	ctx := context.Background()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	// Pi expands a leading ~ in PI_CODING_AGENT_DIR itself.
+	t.Setenv("PI_CODING_AGENT_DIR", "~/alt-pi")
+
+	sessionsDir := filepath.Join(home, "alt-pi", "sessions", "--tmp-project--")
+	require.NoError(t, os.MkdirAll(sessionsDir, 0o755))
+
+	transcript := strings.Join([]string{
+		`{"type":"session","version":3,"id":"session-1","timestamp":"2026-12-14T18:21:15.415Z","cwd":"/tmp/project"}`,
+		`{"type":"message","id":"82bd2979","timestamp":"2026-12-14T18:21:21.326Z",` +
+			`"message":{"role":"user","content":[{"type":"text","text":"make pi file"}],"timestamp":1797272481321}}`,
+	}, "\n") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(sessionsDir, "2026-12-14T18-21-15-415Z_session-1.jsonl"),
+		[]byte(transcript), 0o644))
+
+	got, err := ai.Pi{After: time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)}.Parse(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, len("make pi file"), got[0].AIPromptLength)
+}
+
 func TestPiParse_NoPiSessionsDir(t *testing.T) {
 	ctx := context.Background()
 
