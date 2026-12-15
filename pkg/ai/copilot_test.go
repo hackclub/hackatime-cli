@@ -604,6 +604,63 @@ func TestCopilotParseCLISessionEvents(t *testing.T) {
 	}
 }
 
+func TestCopilotParseCLISessionEvents_UsesCopilotHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	// COPILOT_HOME replaces ~/.copilot, including the session-state folder.
+	copilotHome := filepath.Join(home, "alt-copilot")
+	t.Setenv("COPILOT_HOME", copilotHome)
+
+	sessionID := "cli-session-home"
+	projectDir := filepath.Join(home, "project")
+	readmePath := filepath.Join(projectDir, "README.md")
+	planPath := filepath.Join(copilotHome, "session-state", sessionID, "plan.md")
+	eventsPath := filepath.Join(copilotHome, "session-state", sessionID, "events.jsonl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(eventsPath), 0o755))
+
+	edit := func(id, ts string, path string) []map[string]any {
+		return []map[string]any{
+			{"type": "tool.execution_start", "timestamp": ts, "data": map[string]any{
+				"toolCallId": id, "toolName": "apply_patch",
+			}},
+			{"type": "tool.execution_complete", "timestamp": ts, "data": map[string]any{
+				"toolCallId": id, "success": true, "toolTelemetry": map[string]any{
+					"restrictedProperties": map[string]any{"filePaths": jsonEncodedString(t, []string{path})},
+					"metrics":              map[string]any{"linesAdded": 1, "linesRemoved": 0},
+				},
+			}},
+		}
+	}
+	events := []map[string]any{
+		{"type": "session.start", "timestamp": "2026-06-14T12:00:00Z", "data": map[string]any{
+			"sessionId": sessionID, "copilotVersion": "1.0.114", "context": map[string]any{"cwd": projectDir},
+		}},
+		{"type": "user.message", "timestamp": "2026-06-14T12:00:01Z", "data": map[string]any{"content": "Update README"}},
+	}
+	events = append(events, edit("tool-1", "2026-06-14T12:00:02Z", readmePath)...)
+	events = append(events, edit("tool-plan", "2026-06-14T12:00:03Z", planPath)...)
+	writeCopilotCLIEvents(t, eventsPath, events)
+
+	got, err := (ai.Copilot{After: time.Date(2026, 6, 14, 11, 0, 0, 0, time.UTC)}).Parse(t.Context())
+	require.NoError(t, err)
+
+	var files []string
+
+	for _, h := range got {
+		if h.EntityType == heartbeat.FileType {
+			files = append(files, filepath.ToSlash(h.Entity))
+		}
+	}
+
+	require.NotEmpty(t, files)
+
+	for _, file := range files {
+		assert.Equal(t, filepath.ToSlash(readmePath), file)
+	}
+}
+
 func TestCopilotParseCLISessionEvents_IgnoresSessionWithoutEvents(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
