@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/hackclub/hackatime-cli/pkg/log"
+	"github.com/klauspost/compress/zstd"
 
 	// Register the pure-Go SQLite driver used to read provider session databases.
 	_ "modernc.org/sqlite"
@@ -230,6 +231,10 @@ func genericAISQLiteRawRow(ctx context.Context, rows *sql.Rows, columns []string
 		return nil, err
 	}
 
+	if err := genericAISQLiteDecompress(columns, values); err != nil {
+		return nil, err
+	}
+
 	// Check before decoding: a single row may contain an entire conversation.
 	// A context deadline cannot interrupt encoding/json while it decodes a value.
 	var textValues []string
@@ -253,6 +258,46 @@ func genericAISQLiteRawRow(ctx context.Context, rows *sql.Rows, columns []string
 	}
 
 	return result, nil
+}
+
+// genericAISQLiteDecompress expands a zstd-compressed data column when its
+// data_type column says so, as Zed does for its threads.
+func genericAISQLiteDecompress(columns []string, values []any) error {
+	dataTypeIndex := slices.Index(columns, "data_type")
+	dataIndex := slices.Index(columns, "data")
+
+	if dataTypeIndex < 0 || dataIndex < 0 {
+		return nil
+	}
+
+	var dataType string
+
+	switch typed := values[dataTypeIndex].(type) {
+	case string:
+		dataType = typed
+	case []byte:
+		dataType = string(typed)
+	}
+
+	compressed, ok := values[dataIndex].([]byte)
+	if !ok || dataType != "zstd" {
+		return nil
+	}
+
+	decoder, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(maxTranscriptLineSize))
+	if err != nil {
+		return fmt.Errorf("failed to create zstd decoder: %w", err)
+	}
+	defer decoder.Close()
+
+	decompressed, err := decoder.DecodeAll(compressed, nil)
+	if err != nil {
+		return fmt.Errorf("failed to decompress zstd data: %w", err)
+	}
+
+	values[dataIndex] = decompressed
+
+	return nil
 }
 
 func genericAISQLiteDecodeRow(row map[string]any) map[string]any {
