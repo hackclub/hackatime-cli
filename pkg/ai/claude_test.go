@@ -853,7 +853,8 @@ func TestClaudeParse_IgnoresSyntheticModel(t *testing.T) {
 	// "<synthetic>". The real model must still be reported afterwards.
 	transcript := strings.Join([]string{
 		`{"timestamp":"2026-07-06T11:45:00Z","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
-			`"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-5","content":[{"type":"text","text":"Done."}]}}`,
+			`"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-5",` +
+			`"content":[{"type":"text","text":"Done."}]}}`,
 		`{"timestamp":"2026-07-06T11:46:00Z","sessionId":"claude-session","version":"2.1.346","cwd":"/tmp",` +
 			`"type":"assistant","isApiErrorMessage":true,"message":{"role":"assistant","model":"<synthetic>",` +
 			`"content":[{"type":"text","text":"API Error: 400"}]}}`,
