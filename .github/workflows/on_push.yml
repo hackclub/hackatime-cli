@@ -524,8 +524,18 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.semver_tag }}
         shell: bash
-        # 2 is the number of virtual cpus for Windows. macOS is 3.
-        run: make -j2 build-all-windows
+        # Parallel builds sharing one Go cache, including Depot's GOCACHEPROG,
+        # fail on Windows with "Access is denied" when renaming cache files.
+        # Give each architecture its own local cache instead.
+        run: |
+          pids=()
+          for arch in 386 amd64 arm64; do
+            GOCACHEPROG= GOCACHE="$RUNNER_TEMP/go-build-$arch" make build-windows-$arch &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do
+            wait "$pid"
+          done
       -
         name: Upload artifacts
         uses: actions/upload-artifact@v4
