@@ -55,6 +55,10 @@ type ParserConfig struct {
 
 const maxTranscriptLineSize = 10 * 1024 * 1024
 
+// editorProjectWindow is how long before the editor's latest heartbeat AI
+// activity can be and still take the editor's project when it names none.
+const editorProjectWindow = 30 * time.Minute
+
 const (
 	// UnknownParser is the parser ID used when not detected.
 	UnknownParser int = iota
@@ -636,7 +640,16 @@ func preserveHumanAttributes(
 
 	var firstHumanEdit *float64
 
+	// The editor's project describes AI activity from around the same time,
+	// not older activity such as a first sync's backfill or an old chat.
+	latest := math.Inf(-1)
+	for _, h := range aiHeartbeats {
+		latest = max(latest, h.Time)
+	}
+
 	for _, h := range humanHeartbeats {
+		latest = max(latest, h.Time)
+
 		if h.Time > after+1 &&
 			(firstHumanEdit == nil || h.Time < *firstHumanEdit) &&
 			h.HumanLineChanges != nil &&
@@ -659,6 +672,10 @@ func preserveHumanAttributes(
 
 		for _, h := range originals[aiHeartbeat.Entity] {
 			preserveAttributesFromHumanHeartbeat(aiHeartbeat, h)
+		}
+
+		if aiHeartbeat.Time < latest-editorProjectWindow.Seconds() {
+			continue
 		}
 
 		// --project names the project of the heartbeat it came with and beats
