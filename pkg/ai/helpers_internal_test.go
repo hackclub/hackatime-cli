@@ -237,6 +237,7 @@ func TestPreserveHumanAttributesAppliesConfigOverridesWhenEmpty(t *testing.T) {
 
 	for _, h := range got {
 		assert.Equal(t, "fallback-project", h.ProjectAlternate)
+		assert.Equal(t, "myproject", h.ProjectOverride)
 		assert.Equal(t, "/path/to/project", h.ProjectPathOverride)
 		assert.Equal(t, "mybranch", h.BranchAlternate)
 	}
@@ -251,7 +252,9 @@ func TestPreserveHumanAttributesLendsProjectOverrideOnlyToAIEventsWithoutAFolder
 		{Entity: "Gemini chat", EntityType: heartbeat.AppType},
 	}
 
-	got, _ := preserveHumanAttributes(aiHeartbeats, nil, Config{
+	terminal := []heartbeat.Heartbeat{{Entity: "vim", EntityType: heartbeat.AppType, ProjectOverride: "rogueshot-2"}}
+
+	got, _ := preserveHumanAttributes(aiHeartbeats, terminal, Config{
 		Project: params.ProjectParams{Override: "rogueshot-2"},
 	}, 0)
 
