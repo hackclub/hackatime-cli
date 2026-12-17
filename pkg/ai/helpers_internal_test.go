@@ -891,3 +891,39 @@ func TestPreserveAttributes_AppHeartbeatFallsBackToHumanProjectFolder(t *testing
 	assert.Equal(t, "/tmp/project-override", got[0].ProjectPathOverride)
 	assert.Equal(t, "", got[0].ProjectPath)
 }
+
+func TestPreserveAttributes_AppHeartbeatNeverBorrowsAFilePathAsProjectFolder(t *testing.T) {
+	root := t.TempDir()
+
+	// A Godot project without git, as sent by Godot_Super-Wakatime: no project folder.
+	loose := filepath.Join(root, "game", "scripts", "player.gd")
+	// A file inside a git repository.
+	tracked := filepath.Join(root, "repo", "src", "main.go")
+
+	for _, path := range []string{loose, tracked} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
+
+	require.NoError(t, os.Mkdir(filepath.Join(root, "repo", ".git"), 0o755))
+
+	tests := map[string]struct {
+		entity string
+		want   string
+	}{
+		"file outside any project": {entity: loose, want: ""},
+		"file inside a repository": {entity: tracked, want: filepath.Join(root, "repo")},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			aiHeartbeats := []heartbeat.Heartbeat{{Entity: "Gemini abc", EntityType: heartbeat.AppType, Time: 100}}
+			humanHeartbeats := []heartbeat.Heartbeat{{Entity: test.entity, EntityType: heartbeat.FileType, Time: 99}}
+
+			got, _ := preserveHumanAttributes(aiHeartbeats, humanHeartbeats, Config{}, 0)
+
+			require.Len(t, got, 1)
+			assert.Equal(t, test.want, got[0].ProjectPathOverride)
+		})
+	}
+}

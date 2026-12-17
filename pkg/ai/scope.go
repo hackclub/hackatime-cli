@@ -65,12 +65,22 @@ func (r *scopeResolver) root(dir string) activityScope {
 	}
 
 	scope := activityScope{path: normalizeScopePath(dir)}
+	if root := projectRoot(dir); root != "" {
+		scope = activityScope{path: normalizeScopePath(root), anchored: true}
+	}
 
-	current := dir
+	r.roots[dir] = scope
+
+	return scope
+}
+
+// projectRoot returns the nearest folder at or above dir that holds a project
+// root marker, or "" when none does.
+func projectRoot(dir string) string {
+	current := filepath.Clean(dir)
 	for range maxScopeDepth {
 		if hasProjectRootMarker(current) {
-			scope = activityScope{path: normalizeScopePath(current), anchored: true}
-			break
+			return current
 		}
 
 		parent := filepath.Dir(current)
@@ -81,9 +91,7 @@ func (r *scopeResolver) root(dir string) activityScope {
 		current = parent
 	}
 
-	r.roots[dir] = scope
-
-	return scope
+	return ""
 }
 
 // hasProjectRootMarker reports whether dir holds a file or folder that marks

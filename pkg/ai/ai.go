@@ -648,8 +648,12 @@ func preserveHumanAttributes(
 
 		if fallbackProjectFolder == "" {
 			fallbackProjectFolder = firstNonEmptyString(h.ProjectPathOverride, h.ProjectPath)
-			if h.EntityType == heartbeat.FileType && fallbackProjectFolder == "" {
-				fallbackProjectFolder = h.Entity
+			// A file is not a project folder: project detection would name the
+			// project after the file. Lend the project the file belongs to instead.
+			entity := filepath.FromSlash(h.Entity)
+			if h.EntityType == heartbeat.FileType && fallbackProjectFolder == "" &&
+				(filepath.IsAbs(entity) || isWindowsDrivePath(h.Entity)) {
+				fallbackProjectFolder = projectRoot(filepath.Dir(entity))
 			}
 		}
 	}
