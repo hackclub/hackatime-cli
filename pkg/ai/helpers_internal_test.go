@@ -264,6 +264,30 @@ func TestPreserveHumanAttributesLendsProjectOverrideOnlyToAIEventsWithoutAFolder
 	assert.Equal(t, "rogueshot-2", got[2].ProjectOverride)
 }
 
+func TestPreserveHumanAttributesLendsTheEditorProjectOnlyToRecentAIActivity(t *testing.T) {
+	const now = 1_797_000_000.0
+
+	aiHeartbeats := Heartbeats{
+		{Entity: "Gemini old", EntityType: heartbeat.AppType, Time: now - 3*24*3600},
+		{Entity: "Gemini recent", EntityType: heartbeat.AppType, Time: now - 60},
+	}
+	humanHeartbeats := []heartbeat.Heartbeat{
+		{Entity: "/code/game/scripts/player.gd", EntityType: heartbeat.FileType, ProjectPath: "/code/game", Time: now},
+	}
+
+	got, _ := preserveHumanAttributes(aiHeartbeats, humanHeartbeats, Config{
+		Project: params.ProjectParams{Alternate: "game", Override: "game"},
+	}, 0)
+
+	require.Len(t, got, 2)
+	assert.Empty(t, got[0].ProjectAlternate)
+	assert.Empty(t, got[0].ProjectOverride)
+	assert.Empty(t, got[0].ProjectPathOverride)
+	assert.Equal(t, "game", got[1].ProjectAlternate)
+	assert.Equal(t, "game", got[1].ProjectOverride)
+	assert.Equal(t, "/code/game", got[1].ProjectPathOverride)
+}
+
 func TestPreserveHumanAttributesKeepsExistingProjectOverrides(t *testing.T) {
 	aiHeartbeats := Heartbeats{
 		{
