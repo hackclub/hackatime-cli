@@ -243,6 +243,51 @@ func TestPreserveHumanAttributesAppliesConfigOverridesWhenEmpty(t *testing.T) {
 	}
 }
 
+func TestPreserveHumanAttributesLendsProjectOverrideOnlyToAIEventsWithoutAFolder(t *testing.T) {
+	// terminal-wakatime passes --project for the command it reports. AI activity
+	// synced on that run happened elsewhere and must keep its own project.
+	aiHeartbeats := Heartbeats{
+		{Entity: "/code/course-2/notes.py", EntityType: heartbeat.FileType},
+		{Entity: "Claude session", EntityType: heartbeat.AppType, ProjectPathOverride: "/code/course-2"},
+		{Entity: "Gemini chat", EntityType: heartbeat.AppType},
+	}
+
+	terminal := []heartbeat.Heartbeat{{Entity: "vim", EntityType: heartbeat.AppType, ProjectOverride: "rogueshot-2"}}
+
+	got, _ := preserveHumanAttributes(aiHeartbeats, terminal, Config{
+		Project: params.ProjectParams{Override: "rogueshot-2"},
+	}, 0)
+
+	require.Len(t, got, 3)
+	assert.Empty(t, got[0].ProjectOverride)
+	assert.Empty(t, got[1].ProjectOverride)
+	assert.Equal(t, "rogueshot-2", got[2].ProjectOverride)
+}
+
+func TestPreserveHumanAttributesLendsTheEditorProjectOnlyToRecentAIActivity(t *testing.T) {
+	const now = 1_797_000_000.0
+
+	aiHeartbeats := Heartbeats{
+		{Entity: "Gemini old", EntityType: heartbeat.AppType, Time: now - 3*24*3600},
+		{Entity: "Gemini recent", EntityType: heartbeat.AppType, Time: now - 60},
+	}
+	humanHeartbeats := []heartbeat.Heartbeat{
+		{Entity: "/code/game/scripts/player.gd", EntityType: heartbeat.FileType, ProjectPath: "/code/game", Time: now},
+	}
+
+	got, _ := preserveHumanAttributes(aiHeartbeats, humanHeartbeats, Config{
+		Project: params.ProjectParams{Alternate: "game", Override: "game"},
+	}, 0)
+
+	require.Len(t, got, 2)
+	assert.Empty(t, got[0].ProjectAlternate)
+	assert.Empty(t, got[0].ProjectOverride)
+	assert.Empty(t, got[0].ProjectPathOverride)
+	assert.Equal(t, "game", got[1].ProjectAlternate)
+	assert.Equal(t, "game", got[1].ProjectOverride)
+	assert.Equal(t, "/code/game", got[1].ProjectPathOverride)
+}
+
 func TestPreserveHumanAttributesKeepsExistingProjectOverrides(t *testing.T) {
 	aiHeartbeats := Heartbeats{
 		{
@@ -890,4 +935,40 @@ func TestPreserveAttributes_AppHeartbeatFallsBackToHumanProjectFolder(t *testing
 	require.Len(t, got, 1)
 	assert.Equal(t, "/tmp/project-override", got[0].ProjectPathOverride)
 	assert.Equal(t, "", got[0].ProjectPath)
+}
+
+func TestPreserveAttributes_AppHeartbeatNeverBorrowsAFilePathAsProjectFolder(t *testing.T) {
+	root := t.TempDir()
+
+	// A Godot project without git, as sent by Godot_Super-Wakatime: no project folder.
+	loose := filepath.Join(root, "game", "scripts", "player.gd")
+	// A file inside a git repository.
+	tracked := filepath.Join(root, "repo", "src", "main.go")
+
+	for _, path := range []string{loose, tracked} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
+
+	require.NoError(t, os.Mkdir(filepath.Join(root, "repo", ".git"), 0o755))
+
+	tests := map[string]struct {
+		entity string
+		want   string
+	}{
+		"file outside any project": {entity: loose, want: ""},
+		"file inside a repository": {entity: tracked, want: filepath.Join(root, "repo")},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			aiHeartbeats := []heartbeat.Heartbeat{{Entity: "Gemini abc", EntityType: heartbeat.AppType, Time: 100}}
+			humanHeartbeats := []heartbeat.Heartbeat{{Entity: test.entity, EntityType: heartbeat.FileType, Time: 99}}
+
+			got, _ := preserveHumanAttributes(aiHeartbeats, humanHeartbeats, Config{}, 0)
+
+			require.Len(t, got, 1)
+			assert.Equal(t, test.want, got[0].ProjectPathOverride)
+		})
+	}
 }
