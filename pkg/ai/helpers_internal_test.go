@@ -237,10 +237,28 @@ func TestPreserveHumanAttributesAppliesConfigOverridesWhenEmpty(t *testing.T) {
 
 	for _, h := range got {
 		assert.Equal(t, "fallback-project", h.ProjectAlternate)
-		assert.Equal(t, "myproject", h.ProjectOverride)
 		assert.Equal(t, "/path/to/project", h.ProjectPathOverride)
 		assert.Equal(t, "mybranch", h.BranchAlternate)
 	}
+}
+
+func TestPreserveHumanAttributesLendsProjectOverrideOnlyToAIEventsWithoutAFolder(t *testing.T) {
+	// terminal-wakatime passes --project for the command it reports. AI activity
+	// synced on that run happened elsewhere and must keep its own project.
+	aiHeartbeats := Heartbeats{
+		{Entity: "/code/course-2/notes.py", EntityType: heartbeat.FileType},
+		{Entity: "Claude session", EntityType: heartbeat.AppType, ProjectPathOverride: "/code/course-2"},
+		{Entity: "Gemini chat", EntityType: heartbeat.AppType},
+	}
+
+	got, _ := preserveHumanAttributes(aiHeartbeats, nil, Config{
+		Project: params.ProjectParams{Override: "rogueshot-2"},
+	}, 0)
+
+	require.Len(t, got, 3)
+	assert.Empty(t, got[0].ProjectOverride)
+	assert.Empty(t, got[1].ProjectOverride)
+	assert.Equal(t, "rogueshot-2", got[2].ProjectOverride)
 }
 
 func TestPreserveHumanAttributesKeepsExistingProjectOverrides(t *testing.T) {
