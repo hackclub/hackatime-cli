@@ -665,7 +665,11 @@ func preserveHumanAttributes(
 			preserveAttributesFromHumanHeartbeat(aiHeartbeat, h)
 		}
 
-		if aiHeartbeat.ProjectOverride == "" {
+		// --project names the project of the heartbeat it came with and beats
+		// detection from a path. Without one (--sync-ai-activity) it names the AI
+		// activity; otherwise only lend it to AI events with no folder of their own.
+		if aiHeartbeat.ProjectOverride == "" && (len(humanHeartbeats) == 0 ||
+			aiHeartbeat.EntityType == heartbeat.AppType && aiHeartbeat.ProjectPathOverride == "") {
 			aiHeartbeat.ProjectOverride = config.Project.Override
 		}
 
