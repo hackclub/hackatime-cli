@@ -742,10 +742,12 @@ func (q *Queue) DeleteDuplicates() (int, error) {
 			return 0, fmt.Errorf("failed to json unmarshal heartbeat data: %w", err)
 		}
 
+		// A heartbeat carrying counts is never a duplicate: deleting it would
+		// lose AI line changes, human line changes, a prompt or tokens.
 		isDuplicate := false
 
 		for _, keptTime := range kept[h.Entity] {
-			if math.Abs(h.Time-keptTime) <= readDedupeWindowSeconds {
+			if !hasCounts(h) && math.Abs(h.Time-keptTime) <= readDedupeWindowSeconds {
 				isDuplicate = true
 				break
 			}
@@ -765,4 +767,9 @@ func (q *Queue) DeleteDuplicates() (int, error) {
 	}
 
 	return deleted, nil
+}
+
+func hasCounts(h heartbeat.Heartbeat) bool {
+	return h.AILineChanges != nil || h.HumanLineChanges != nil || h.AIPromptLength > 0 ||
+		h.AIInputTokens > 0 || h.AICachedInputTokens > 0 || h.AIOutputTokens > 0
 }

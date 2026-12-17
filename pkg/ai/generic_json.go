@@ -56,6 +56,9 @@ type genericAIEvent struct {
 	lineChanges   *int
 	isWrite       bool
 	tokensFound   bool
+	// fileOnce drops the file activity of a record already seen, for providers
+	// that rewrite a whole conversation in one row each time it grows.
+	fileOnce bool
 }
 
 type genericAISessionState struct {
@@ -96,7 +99,7 @@ func parseGenericAIProvider(ctx context.Context, provider genericAIProvider) (He
 	logger := log.Extract(ctx)
 
 	for _, path := range paths {
-		parsed, err := parseCheckpointSource(provider.config, path, func() (Heartbeats, error) {
+		parsed, err := parseCheckpointSource(provider.config, path, func(int64) (Heartbeats, error) {
 			return parseGenericAITranscript(ctx, provider, path)
 		})
 		if err != nil {
@@ -121,6 +124,13 @@ func parseGenericAIProvider(ctx context.Context, provider genericAIProvider) (He
 }
 
 func (g genericAIProvider) transcriptPaths() ([]string, error) {
+	// Discover files by modification time. Once a file is opened, its session
+	// cutoff still controls which events to emit, including late appends.
+	after := g.config.After
+	if g.config.checkpoint != nil {
+		after = checkpointReadAfter(g.config.checkpoint.global)
+	}
+
 	seen := make(map[string]bool)
 
 	var paths []string
@@ -140,7 +150,7 @@ func (g genericAIProvider) transcriptPaths() ([]string, error) {
 		}
 
 		if !info.IsDir() {
-			if g.accepts(root) && timestampAtOrAfterCutoff(info.ModTime(), g.config.After) {
+			if g.accepts(root) && timestampAtOrAfterCutoff(info.ModTime(), after) {
 				paths = append(paths, root)
 			}
 
@@ -157,7 +167,7 @@ func (g genericAIProvider) transcriptPaths() ([]string, error) {
 			}
 
 			info, err := entry.Info()
-			if err != nil || !timestampAtOrAfterCutoff(info.ModTime(), g.config.After) {
+			if err != nil || !timestampAtOrAfterCutoff(info.ModTime(), after) {
 				return nil
 			}
 
@@ -584,6 +594,10 @@ func genericAIHeartbeatsFromEvents(
 		_, observed := parseState.Records[event.recordID]
 
 		event = genericAIRecordDelta(event, parseState)
+		if event.fileOnce && observed {
+			event.filePath, event.toolName, event.lineChanges = "", "", nil
+		}
+
 		if event.observeGrowth && observed && (event.input > 0 || event.cachedInput > 0 || event.output > 0) {
 			event.timestamp = time.Now().UTC()
 			insideCutoff = timestampAtOrAfterCutoff(event.timestamp, provider.config.sessionAfter(event.sessionID))

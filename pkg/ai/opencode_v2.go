@@ -14,8 +14,14 @@ import (
 // Read sessions with v2 messages, including archived and child sessions. Check
 // ownership before applying the time cutoff so frozen legacy copies lose.
 // sessionsTable is "session" or "session_v2" (renamed in opencode 2.0.18);
-// both carry the id/directory/version columns.
-func (g OpenCode) parseSQLiteV2(ctx context.Context, db *sql.DB, sessionsTable string) (Heartbeats, map[string]bool, error) {
+// both carry the id/directory/version columns. hasParts reports whether the
+// session_part table (OpenCode 2.4) exists.
+func (g OpenCode) parseSQLiteV2(
+	ctx context.Context,
+	db *sql.DB,
+	sessionsTable string,
+	hasParts bool,
+) (Heartbeats, map[string]bool, error) {
 	const sessionFilter = `
  WHERE COALESCE(octet_length(id), 0) + COALESCE(octet_length(directory), 0)
      + COALESCE(octet_length(version), 0) <= ?
@@ -52,6 +58,13 @@ func (g OpenCode) parseSQLiteV2(ctx context.Context, db *sql.DB, sessionsTable s
 		return nil, nil, err
 	}
 
+	var parts map[string][]json.RawMessage
+	if hasParts {
+		if parts, err = g.sqliteV2Parts(ctx, db); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	rows, err = db.QueryContext(ctx, `SELECT id, session_id, type, time_created, CAST(data AS TEXT)
  FROM session_message
  WHERE COALESCE(octet_length(id), 0) + COALESCE(octet_length(session_id), 0)
@@ -80,6 +93,10 @@ func (g OpenCode) parseSQLiteV2(ctx context.Context, db *sql.DB, sessionsTable s
 		}
 
 		message, ok := openCodeV2Message(id, sessionID, kind, created, raw)
+		if ok && kind == "assistant" && len(message.parts) == 0 {
+			message.parts = openCodeV2Parts(parts[id])
+		}
+
 		if ok {
 			messages[sessionID] = append(messages[sessionID], message)
 		}
@@ -124,24 +141,63 @@ func openCodeV2Message(id, sessionID, kind string, created int64, raw string) (o
 	case "user":
 		message.parts = []openCodePart{{Type: "text", Text: payload.Text}}
 	case "assistant":
-		for _, rawContent := range payload.Content {
-			var content struct {
-				openCodePart
-				Name string `json:"name"`
-			}
-			if json.Unmarshal(rawContent, &content) != nil {
-				continue
-			}
-
-			part := content.openCodePart
-			part.Tool = firstNonEmptyString(content.Name, part.Tool)
-			message.parts = append(message.parts, part)
-		}
+		message.parts = openCodeV2Parts(payload.Content)
 	default:
 		return message, false
 	}
 
 	return message, true
+}
+
+func openCodeV2Parts(raw []json.RawMessage) []openCodePart {
+	var parts []openCodePart
+
+	for _, rawContent := range raw {
+		var content struct {
+			openCodePart
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(rawContent, &content) != nil {
+			continue
+		}
+
+		part := content.openCodePart
+		part.Tool = firstNonEmptyString(content.Name, part.Tool)
+		parts = append(parts, part)
+	}
+
+	return parts
+}
+
+// OpenCode 2.4 stopped embedding parts in session_message.content and stores
+// each one as a session_part row instead, keyed by message and ordinal.
+func (g OpenCode) sqliteV2Parts(ctx context.Context, db *sql.DB) (map[string][]json.RawMessage, error) {
+	rows, err := db.QueryContext(ctx, `SELECT p.message_id, CAST(p.data AS TEXT)
+ FROM session_part AS p JOIN session_message AS m ON m.id = p.message_id
+ WHERE COALESCE(octet_length(p.message_id), 0) + COALESCE(octet_length(p.data), 0) <= ?
+ AND m.time_created >= ? ORDER BY p.message_id, p.ordinal`, openCodeSQLiteRowSizeLimit, g.afterUnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() // nolint:errcheck
+
+	parts := make(map[string][]json.RawMessage)
+
+	for rows.Next() {
+		var messageID, raw string
+		if err := rows.Scan(&messageID, &raw); err != nil {
+			log.Extract(ctx).Debugf("skipping OpenCode v2 part row: %s", err)
+			continue
+		}
+
+		if err := aiSQLiteRead(ctx, messageID, raw); err != nil {
+			return nil, err
+		}
+
+		parts[messageID] = append(parts[messageID], json.RawMessage(raw))
+	}
+
+	return parts, rows.Err()
 }
 
 // V2 built-in tools store their output in state.structured, with file/status

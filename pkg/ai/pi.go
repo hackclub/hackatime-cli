@@ -120,7 +120,15 @@ func (g Pi) transcriptPaths(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("failed to find user home dir: %s", err)
 	}
 
-	sessionsDir := filepath.Join(home, ".pi", "agent", "sessions")
+	// Pi reads PI_CODING_AGENT_DIR in place of ~/.pi/agent, expanding a leading ~.
+	agentDir := filepath.Join(home, ".pi", "agent")
+	if configured := envOrDefault("PI_CODING_AGENT_DIR", ""); configured != "" {
+		if agentDir, err = qwenCodeResolveDir(configured, home); err != nil {
+			return nil, fmt.Errorf("failed to resolve PI_CODING_AGENT_DIR: %s", err)
+		}
+	}
+
+	sessionsDir := filepath.Join(agentDir, "sessions")
 	if _, err := os.Stat(sessionsDir); err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -501,7 +509,7 @@ func (g Pi) toolResultHeartbeat(
 		return nil
 	}
 
-	filePath := piToolPath(msg, call.Arguments, cwd)
+	filePath := piToolPath(toolName, msg, call.Arguments, cwd)
 	if filePath == "" {
 		return nil
 	}
@@ -575,11 +583,23 @@ func (Pi) piTokenCounts(line piLogLine, tokens heartbeat.AITokens, after time.Ti
 	return tokens
 }
 
-func piToolPath(msg piMessage, args map[string]interface{}, cwd string) string {
+func piToolPath(toolName string, msg piMessage, args map[string]interface{}, cwd string) string {
+	// ls, find and grep take a folder or search root, not a file.
+	switch strings.ToLower(toolName) {
+	case "ls", "find", "grep":
+		return ""
+	}
+
 	for _, key := range []string{"filePath", "path", "targetFile", "target_file"} {
 		if value := piStringValue(args, key); value != "" {
 			return piAbsPath(value, cwd)
 		}
+	}
+
+	// Only write tools report the file they changed in their output. Other
+	// output, such as bash, can mention any path.
+	if !piIsWriteTool(toolName) {
+		return ""
 	}
 
 	for _, block := range msg.Content {
@@ -674,9 +694,16 @@ func piStringValue(values map[string]interface{}, key string) string {
 }
 
 func piAbsPath(path string, cwd string) string {
-	path = strings.TrimSpace(path)
+	// Pi's tools strip a leading @ (from @file mentions) and expand a leading ~.
+	path = strings.TrimPrefix(strings.TrimSpace(path), "@")
 	if path == "" {
 		return ""
+	}
+
+	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, path[1:])
+		}
 	}
 
 	if filepath.IsAbs(path) {
