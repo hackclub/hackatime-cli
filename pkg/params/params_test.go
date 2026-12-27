@@ -367,6 +367,8 @@ func TestLoadHeartbeatParams_ExtraHeartbeats(t *testing.T) {
 			IsUnsavedEntity:   true,
 			IsWrite:           heartbeat.PointerTo(true),
 			LanguageAlternate: "Golang",
+			LineAdditions:     heartbeat.PointerTo(7),
+			LineDeletions:     heartbeat.PointerTo(3),
 			LineNumber:        heartbeat.PointerTo(42),
 			Lines:             heartbeat.PointerTo(45),
 			ProjectAlternate:  "billing",
@@ -442,6 +444,8 @@ func TestLoadHeartbeatParams_ExtraHeartbeats_WithStringValues(t *testing.T) {
 			IsWrite:         heartbeat.PointerTo(true),
 			Language:        params.ExtraHeartbeats[0].Language,
 			Lines:           heartbeat.PointerTo(45),
+			LineAdditions:   heartbeat.PointerTo(7),
+			LineDeletions:   heartbeat.PointerTo(3),
 			LineNumber:      heartbeat.PointerTo(42),
 			Time:            1585598059,
 		},
@@ -511,6 +515,8 @@ func TestLoadHeartbeatParams_ExtraHeartbeats_WithEOF(t *testing.T) {
 			IsUnsavedEntity:   true,
 			IsWrite:           heartbeat.PointerTo(true),
 			LanguageAlternate: "Golang",
+			LineAdditions:     heartbeat.PointerTo(7),
+			LineDeletions:     heartbeat.PointerTo(3),
 			LineNumber:        heartbeat.PointerTo(42),
 			Lines:             heartbeat.PointerTo(45),
 			ProjectAlternate:  "billing",
@@ -644,6 +650,30 @@ func TestLoadHeartbeatParams_HumanAdditionsNegative(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, -456, *params.HumanLineChanges)
+}
+
+func TestLoadHeartbeatParams_LineAdditionsAndDeletions(t *testing.T) {
+	v := vipertools.MustNew()
+	v.Set("entity", "/path/to/file")
+	v.Set("line-additions", "7")
+	v.Set("line-deletions", "0")
+
+	params, err := paramspkg.LoadHeartbeatParams(t.Context(), v, paramspkg.FlagReadOrderFlagPrecedence)
+	require.NoError(t, err)
+
+	assert.Equal(t, heartbeat.PointerTo(7), params.LineAdditions)
+	assert.Equal(t, heartbeat.PointerTo(0), params.LineDeletions)
+}
+
+func TestLoadHeartbeatParams_LineAdditionsAndDeletions_Unset(t *testing.T) {
+	v := vipertools.MustNew()
+	v.Set("entity", "/path/to/file")
+
+	params, err := paramspkg.LoadHeartbeatParams(t.Context(), v, paramspkg.FlagReadOrderFlagPrecedence)
+	require.NoError(t, err)
+
+	assert.Nil(t, params.LineAdditions)
+	assert.Nil(t, params.LineDeletions)
 }
 
 func TestLoadHeartbeatParams_IsUnsavedEntity(t *testing.T) {
@@ -3187,6 +3217,8 @@ func TestHeartbeat_String(t *testing.T) {
 		IsUnsavedEntity:  true,
 		IsWrite:          heartbeat.PointerTo(true),
 		Language:         heartbeat.PointerTo("Golang"),
+		LineAdditions:    heartbeat.PointerTo(7),
+		LineDeletions:    heartbeat.PointerTo(3),
 		LineNumber:       heartbeat.PointerTo(4),
 		LinesInFile:      heartbeat.PointerTo(56),
 		Time:             1585598059,
@@ -3197,7 +3229,8 @@ func TestHeartbeat_String(t *testing.T) {
 		"ai line changes: '123', category: 'coding', cursor position: '15',"+
 			" entity: 'path/to/entity.go', entity type: 'file', num extra heartbeats: 3,"+
 			" guess language: true, human line changes: '456',"+
-			" is unsaved entity: true, is write: true, language: 'Golang', line number: '4',"+
+			" is unsaved entity: true, is write: true, language: 'Golang',"+
+			" line additions: '7', line deletions: '3', line number: '4',"+
 			" lines in file: '56', time: 1585598059.00000, filter params: (exclude: '[]',"+
 			" exclude unknown project: false, include: '[]', include only with"+
 			" project file: false), project params: (alternate: '', branch alternate: '', map patterns:"+

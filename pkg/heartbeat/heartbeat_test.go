@@ -145,6 +145,8 @@ func TestHeartbeat_JSON(t *testing.T) {
 		HumanLineChanges:   heartbeat.PointerTo(2),
 		IsWrite:            heartbeat.PointerTo(true),
 		Language:           heartbeat.PointerTo("Go"),
+		LineAdditions:      heartbeat.PointerTo(7),
+		LineDeletions:      heartbeat.PointerTo(3),
 		LineNumber:         heartbeat.PointerTo(42),
 		Lines:              heartbeat.PointerTo(100),
 		Project:            heartbeat.PointerTo("wakatime"),

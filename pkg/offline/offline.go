@@ -770,6 +770,7 @@ func (q *Queue) DeleteDuplicates() (int, error) {
 }
 
 func hasCounts(h heartbeat.Heartbeat) bool {
-	return h.AILineChanges != nil || h.HumanLineChanges != nil || h.AIPromptLength > 0 ||
+	return h.AILineChanges != nil || h.HumanLineChanges != nil ||
+		h.LineAdditions != nil || h.LineDeletions != nil || h.AIPromptLength > 0 ||
 		h.AIInputTokens > 0 || h.AICachedInputTokens > 0 || h.AIOutputTokens > 0
 }

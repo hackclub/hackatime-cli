@@ -180,6 +180,8 @@ func BuildHeartbeats(ctx context.Context, plugin string, heartbeatParams params.
 		heartbeatParams.Time,
 		plugin,
 	))
+	heartbeats[0].LineAdditions = heartbeatParams.LineAdditions
+	heartbeats[0].LineDeletions = heartbeatParams.LineDeletions
 
 	if len(heartbeatParams.ExtraHeartbeats) > 0 {
 		logger := log.Extract(ctx)

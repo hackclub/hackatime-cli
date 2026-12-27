@@ -207,6 +207,8 @@ type (
 		IsWrite           any     `json:"is_write"`
 		Language          *string `json:"language"`
 		LanguageAlternate string  `json:"alternate_language"`
+		LineAdditions     any     `json:"line_additions"`
+		LineDeletions     any     `json:"line_deletions"`
 		LineNumber        any     `json:"lineno"`
 		Lines             any     `json:"lines"`
 		Project           string  `json:"project"`
@@ -231,6 +233,8 @@ type (
 		IsWrite           *bool
 		Language          *string
 		LanguageAlternate string
+		LineAdditions     *int
+		LineDeletions     *int
 		LineNumber        *int
 		LinesInFile       *int
 		LocalFile         string
@@ -665,6 +669,16 @@ func LoadHeartbeatParams(ctx context.Context, v *viper.Viper, order FlagReadOrde
 		humanLineChanges = heartbeat.PointerTo(num)
 	}
 
+	var lineAdditions *int
+	if num := v.GetInt("line-additions"); v.IsSet("line-additions") {
+		lineAdditions = heartbeat.PointerTo(num)
+	}
+
+	var lineDeletions *int
+	if num := v.GetInt("line-deletions"); v.IsSet("line-deletions") {
+		lineDeletions = heartbeat.PointerTo(num)
+	}
+
 	var lineNumber *int
 	if num := v.GetInt("lineno"); v.IsSet("lineno") {
 		lineNumber = heartbeat.PointerTo(num)
@@ -704,6 +718,8 @@ func LoadHeartbeatParams(ctx context.Context, v *viper.Viper, order FlagReadOrde
 		IsWrite:           isWrite,
 		Language:          language,
 		LanguageAlternate: vipertools.GetString(v, "alternate-language"),
+		LineAdditions:     lineAdditions,
+		LineDeletions:     lineDeletions,
 		LineNumber:        lineNumber,
 		LinesInFile:       linesInFile,
 		LocalFile:         vipertools.GetString(v, "local-file"),
@@ -1275,6 +1291,16 @@ func parseExtraHeartbeat(h ExtraHeartbeat) (*heartbeat.Heartbeat, error) {
 		return nil, fmt.Errorf("failed to convert human_line_changes to int: %s", err)
 	}
 
+	lineAdditions, err := parseIntegerNumber(h.LineAdditions)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert line_additions to int: %s", err)
+	}
+
+	lineDeletions, err := parseIntegerNumber(h.LineDeletions)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert line_deletions to int: %s", err)
+	}
+
 	return &heartbeat.Heartbeat{
 		AILineChanges:     aiLineChanges,
 		BranchAlternate:   h.BranchAlternate,
@@ -1287,6 +1313,8 @@ func parseExtraHeartbeat(h ExtraHeartbeat) (*heartbeat.Heartbeat, error) {
 		IsWrite:           isWrite,
 		Language:          h.Language,
 		LanguageAlternate: h.LanguageAlternate,
+		LineAdditions:     lineAdditions,
+		LineDeletions:     lineDeletions,
 		LineNumber:        lineNumber,
 		Lines:             lines,
 		ProjectAlternate:  h.ProjectAlternate,
@@ -1378,6 +1406,16 @@ func (p Heartbeat) String() string {
 		humanLineChanges = strconv.Itoa(*p.HumanLineChanges)
 	}
 
+	var lineAdditions string
+	if p.LineAdditions != nil {
+		lineAdditions = strconv.Itoa(*p.LineAdditions)
+	}
+
+	var lineDeletions string
+	if p.LineDeletions != nil {
+		lineDeletions = strconv.Itoa(*p.LineDeletions)
+	}
+
 	var lineNumber string
 	if p.LineNumber != nil {
 		lineNumber = strconv.Itoa(*p.LineNumber)
@@ -1391,7 +1429,7 @@ func (p Heartbeat) String() string {
 	return fmt.Sprintf(
 		"ai line changes: '%s', category: '%s', cursor position: '%s', entity: '%s',"+
 			" entity type: '%s', num extra heartbeats: %d, guess language: %t, human line changes: '%s',"+
-			" is unsaved entity: %t, is write: %t, language: '%s',"+
+			" is unsaved entity: %t, is write: %t, language: '%s', line additions: '%s', line deletions: '%s',"+
 			" line number: '%s', lines in file: '%s', time: %.5f, filter params: (%s),"+
 			" project params: (%s), sanitize params: (%s)",
 		aiLineChanges,
@@ -1405,6 +1443,8 @@ func (p Heartbeat) String() string {
 		p.IsUnsavedEntity,
 		isWrite,
 		language,
+		lineAdditions,
+		lineDeletions,
 		lineNumber,
 		linesInFile,
 		p.Time,
