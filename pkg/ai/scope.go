@@ -232,7 +232,7 @@ func firstRelatedHumanEdit(
 			continue
 		}
 
-		if h.Time <= after+1 || h.HumanLineChanges == nil || *h.HumanLineChanges == 0 {
+		if h.Time <= after+1 || !hasHumanEdit(h) {
 			continue
 		}
 

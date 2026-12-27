@@ -305,7 +305,7 @@ func WithAISync(config Config) heartbeat.HandleOption {
 						return h.Time > window.min-windowSeconds && h.Time < window.max+windowSeconds
 					}
 
-					if (inRange(2) && (h.HumanLineChanges == nil || *h.HumanLineChanges == 0)) ||
+					if (inRange(2) && !hasHumanEdit(h)) ||
 						((firstHumanEdit == nil || h.Time < *firstHumanEdit) && inRange(30)) {
 						h.Category = "ai coding"
 					}
@@ -626,6 +626,19 @@ func UpdateLastParsedAt(ctx context.Context, v *viper.Viper, parsedAt time.Time)
 	return nil
 }
 
+// hasHumanEdit reports whether an editor heartbeat carries lines changed by a
+// person. Additions and deletions count on their own because rewriting lines in
+// place leaves the net human line changes at zero.
+func hasHumanEdit(h heartbeat.Heartbeat) bool {
+	for _, count := range []*int{h.HumanLineChanges, h.LineAdditions, h.LineDeletions} {
+		if count != nil && *count != 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
 // preserveHumanAttributes mutates aiHeartbeats pulling in the attributes from
 // humanHeartbeats, which should normally have more details already populated
 // from the IDE than available on aiHeartbeats.
@@ -652,8 +665,7 @@ func preserveHumanAttributes(
 
 		if h.Time > after+1 &&
 			(firstHumanEdit == nil || h.Time < *firstHumanEdit) &&
-			h.HumanLineChanges != nil &&
-			*h.HumanLineChanges != 0 {
+			hasHumanEdit(h) {
 			firstHumanEdit = &h.Time
 		}
 

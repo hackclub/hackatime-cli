@@ -179,8 +179,10 @@ func setFlags(cmd *cobra.Command, v *viper.Viper) {
 			" extra heartbeats, use the 'is_unsaved_entity' json key.")
 	flags.String("key", "", "Your wakatime api key; uses api_key from the config file by default.")
 	flags.String("language", "", "Optional language name. If valid, takes priority over auto-detected language.")
-	flags.Int("line-additions", 0, "Optional number of lines added since last heartbeat in the current file.")
-	flags.Int("line-deletions", 0, "Optional number of lines deleted since last heartbeat in the current file.")
+	flags.Int("line-additions", 0, "Optional number of lines added by humans since"+
+		" last heartbeat in the current file.")
+	flags.Int("line-deletions", 0, "Optional number of lines deleted by humans since"+
+		" last heartbeat in the current file.")
 	flags.Int("lineno", 0, "Optional line number. This is the current line being edited.")
 	flags.Int(
 		"lines-in-file",
