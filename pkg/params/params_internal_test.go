@@ -286,6 +286,14 @@ func TestParseExtraHeartbeatErrorBranches(t *testing.T) {
 			Heartbeat: withExtraHeartbeat(base, func(h *ExtraHeartbeat) { h.HumanLineChanges = "bad" }),
 			Contains:  "failed to convert human_line_changes to int",
 		},
+		"line additions": {
+			Heartbeat: withExtraHeartbeat(base, func(h *ExtraHeartbeat) { h.LineAdditions = "bad" }),
+			Contains:  "failed to convert line_additions to int",
+		},
+		"line deletions": {
+			Heartbeat: withExtraHeartbeat(base, func(h *ExtraHeartbeat) { h.LineDeletions = "bad" }),
+			Contains:  "failed to convert line_deletions to int",
+		},
 	}
 
 	for name, test := range tests {

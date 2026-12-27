@@ -901,6 +901,7 @@ func TestWithAISyncSkipsTwoMinuteAICodingForHumanEditsWithChanges(t *testing.T) 
 
 	humanWithinTwoMinutesWithChanges := humanEntity(entity, "human-within-two-minutes-with-changes.go")
 	humanWithinTwoMinutesNoChanges := humanEntity(entity, "human-within-two-minutes-no-changes.go")
+	totalCountsWithoutHumanChanges := humanEntity(entity, "total-counts-without-human-changes.go")
 
 	got, err := handle(t.Context(), []heartbeat.Heartbeat{
 		{
@@ -919,6 +920,17 @@ func TestWithAISyncSkipsTwoMinuteAICodingForHumanEditsWithChanges(t *testing.T) 
 			Time:             1773837062.2,
 			UserAgent:        "editor/1.2.3",
 		},
+		{
+			// Line additions and deletions include AI edits, so they don't show a human edit.
+			Entity:           totalCountsWithoutHumanChanges,
+			EntityType:       heartbeat.FileType,
+			Category:         "coding",
+			HumanLineChanges: heartbeat.PointerTo(0),
+			LineAdditions:    heartbeat.PointerTo(5),
+			LineDeletions:    heartbeat.PointerTo(2),
+			Time:             1773837062.3,
+			UserAgent:        "editor/1.2.3",
+		},
 	})
 	require.NoError(t, err)
 
@@ -929,6 +941,7 @@ func TestWithAISyncSkipsTwoMinuteAICodingForHumanEditsWithChanges(t *testing.T) 
 
 	assert.Equal(t, "coding", categoriesByEntity[humanWithinTwoMinutesWithChanges])
 	assert.Equal(t, "ai coding", categoriesByEntity[humanWithinTwoMinutesNoChanges])
+	assert.Equal(t, "ai coding", categoriesByEntity[totalCountsWithoutHumanChanges])
 }
 
 func TestWithAISync_ProducesExpectedHeartbeats(t *testing.T) {
