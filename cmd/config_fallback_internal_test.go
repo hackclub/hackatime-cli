@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/hackclub/hackatime-cli/pkg/exitcode"
+	"github.com/hackclub/hackatime-cli/pkg/heartbeat"
+	"github.com/hackclub/hackatime-cli/pkg/offline"
+
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,4 +71,30 @@ func TestParseConfigFiles_XDG(t *testing.T) {
 			assert.Equal(t, test.Expected, v.GetString("settings.api_key"))
 		})
 	}
+}
+
+func TestRunE_UnreadableConfig_QueuesFullUserAgent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("WAKATIME_HOME", "")
+	t.Setenv("WAKATIME_API_KEY", "")
+
+	require.NoError(t, os.Mkdir(filepath.Join(home, ".wakatime.cfg"), 0700))
+
+	queueFile := filepath.Join(t.TempDir(), "offline.bdb")
+	plugin := "micro/2.0.15 micro-hackatime/1.0.0"
+
+	v := viper.New()
+	v.Set("entity", "run.go")
+	v.Set("offline-queue-file", queueFile)
+	v.Set("plugin", plugin)
+
+	require.Equal(t, exitcode.Err{Code: exitcode.ErrConfigFileParse}, RunE(nil, v))
+
+	queued, err := offline.ReadHeartbeats(t.Context(), queueFile, 10)
+	require.NoError(t, err)
+
+	require.Len(t, queued, 1)
+	assert.Equal(t, heartbeat.UserAgent(t.Context(), plugin), queued[0].UserAgent)
 }
