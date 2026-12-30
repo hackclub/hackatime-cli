@@ -32,7 +32,8 @@ type (
 		created  time.Time
 		// internal is set for Codex's own background sessions, such as guardian
 		// approval reviews, which are not user coding activity.
-		internal bool
+		internal   bool
+		originator string
 	}
 
 	codexParseState struct {
@@ -69,6 +70,7 @@ type (
 		Timestamp time.Time `json:"timestamp"`
 		Payload   *struct {
 			ID             *string         `json:"id"`
+			Originator     string          `json:"originator"`
 			Cwd            *string         `json:"cwd"`
 			Source         json.RawMessage `json:"source"`
 			ForkedFromID   string          `json:"forked_from_id"`
@@ -258,6 +260,21 @@ func (g Codex) recordSource(transcript codexTranscript) {
 	g.checkpoint.Sources[transcript.path] = transcript.source
 }
 
+func (g Codex) excludesCodexOriginator(originator string) bool {
+	originator = strings.TrimSpace(originator)
+	if originator == "" {
+		return false
+	}
+
+	for _, excluded := range g.ExcludeCodexOriginators {
+		if strings.EqualFold(originator, strings.TrimSpace(excluded)) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func codexRoots(ctx context.Context) ([]string, error) {
 	sessionsDir, err := codexSessionsDir(ctx)
 	if err != nil {
@@ -342,6 +359,16 @@ func (g Codex) discoverTranscripts(ctx context.Context) ([]codexTranscript, erro
 				_ = file.Close()
 
 				owner := id
+
+				if err == nil && g.excludesCodexOriginator(meta.originator) {
+					// Invalidate both file and session checkpoints. If the user later
+					// removes the exclusion, the transcript is parsed from its beginning.
+					if g.checkpoint != nil {
+						delete(g.checkpoint.Sessions, firstNonEmptyString(meta.id, id))
+					}
+
+					return nil
+				}
 
 				if err == nil && meta.id != "" {
 					id = meta.id
@@ -955,6 +982,7 @@ func (Codex) updateSessionInfo(state *codexSessionState, sessionMeta *codexSessi
 	}
 
 	state.parentID = firstNonEmptyString(sessionMeta.Payload.ForkedFromID, sessionMeta.Payload.ParentThreadID)
+	state.originator = strings.TrimSpace(sessionMeta.Payload.Originator)
 	state.created = sessionMeta.Timestamp
 	state.internal = sessionMeta.Payload.ThreadSource == "guardian_review"
 

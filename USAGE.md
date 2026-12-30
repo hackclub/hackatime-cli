@@ -134,6 +134,7 @@ Notice how you have to include the exclude patterns from your main `~/.wakatime.
 | guess_language                 | When `true`, enables detecting programming language from file contents.                                                                                                                                                                                                | _bool_        | `false`                           |
 | sync_ai_disabled               | When `true`, disables detecting AI Coding from AI transcript session logs. By default, transcript logs for Claude, Codex, Cursor, etc. are parsed to find when AI edited or read files in your projects.                                                               | _bool_        | `false`                           |
 | exclude_ai                     | File path patterns to exclude from AI tracking. Only matching `ai coding` file heartbeats are skipped; human activity is still logged. Uses the same POSIX regex syntax and entity paths as `exclude`. | _list_ | |
+| exclude_ai_originator          | Exact Codex session originator values to exclude from AI tracking, such as `codex_python_sdk`. Matching is case-insensitive. Other Codex originators remain tracked. | _list_ | |
 
 ### Disabling AI tracking for folders and files
 
@@ -157,6 +158,21 @@ sync_ai_disabled = true
 
 Both preserve human heartbeats. Path patterns apply to file entities; AI session
 heartbeats that have no file path cannot match `exclude_ai`.
+
+You can also exclude a Codex integration by its session metadata originator without
+excluding other Codex clients. For example, to stop tracking Codex Python SDK
+sessions while keeping Codex CLI and VS Code sessions:
+
+```ini
+[settings]
+exclude_ai_originator = codex_python_sdk
+```
+
+The equivalent command-line option is `--exclude-ai-originator` and can be
+repeated. This is an exact, case-insensitive originator match; it does not infer
+whether an individual SDK session is research or coding. Excluded transcripts
+are not checkpointed, so removing the setting allows them to be parsed on a
+subsequent sync.
 
 ### Project Map Section
 

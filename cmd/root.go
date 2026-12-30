@@ -277,6 +277,12 @@ func setFlags(cmd *cobra.Command, v *viper.Viper) {
 			" matching any of these POSIX regex patterns will be skipped, while normal coding"+
 			" activity is still logged. Can be used more than once.",
 	)
+	flags.StringSlice(
+		"exclude-ai-originator",
+		nil,
+		"Exact Codex session originators to exclude from AI tracking (for example, codex_python_sdk)."+
+			" Can be used more than once.",
+	)
 	flags.Int(
 		"sync-offline-activity",
 		offline.SyncMaxDefault,

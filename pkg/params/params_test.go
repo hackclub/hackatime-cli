@@ -3510,3 +3510,13 @@ func TestLoadAIParams_SyncDisabled(t *testing.T) {
 	assert.True(t, params.SyncDisabled)
 	assert.Empty(t, params.Exclude)
 }
+
+func TestLoadAIParams_ExcludeCodexOriginators(t *testing.T) {
+	v := vipertools.MustNew()
+	v.Set("exclude-ai-originator", []string{"codex_python_sdk"})
+	v.Set("settings.exclude_ai_originator", []string{"custom_codex_runner"})
+
+	params, err := paramspkg.LoadAIParams(t.Context(), v, paramspkg.FlagReadOrderFlagPrecedence)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"codex_python_sdk", "custom_codex_runner"}, params.ExcludeCodexOriginators)
+}

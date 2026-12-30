@@ -257,6 +257,8 @@ type (
 		SyncDisabled bool
 		// Exclude contains entity file path patterns excluded from AI tracking.
 		Exclude []regex.Regex
+		// ExcludeCodexOriginators contains exact Codex session originators excluded from AI tracking.
+		ExcludeCodexOriginators []string
 	}
 
 	// Offline contains offline related parameters.
@@ -941,6 +943,10 @@ func LoadAIParams(ctx context.Context, v *viper.Viper, _ FlagReadOrder) (AIParam
 			v.GetBool("sync-ai-disabled") ||
 			v.GetBool("settings.sync_ai_disabled"),
 		Exclude: excludePatterns,
+		ExcludeCodexOriginators: append(
+			v.GetStringSlice("exclude-ai-originator"),
+			v.GetStringSlice("settings.exclude_ai_originator")...,
+		),
 	}, nil
 }
 
