@@ -299,65 +299,65 @@ type (
 )
 
 // LoadAPIParams loads API params from viper.Viper instance. Returns ErrAuth
-// if failed to retrieve api key.
+// if failed to retrieve api key. Params loaded before the error are returned
+// with it, so heartbeats saved offline keep their editor.
 func LoadAPIParams(ctx context.Context, v *viper.Viper, order FlagReadOrder) (API, error) {
-	apiKey, err := loadAPIKey(ctx, v, order)
-	if err != nil {
-		return API{}, err
-	}
-
-	apiURL, err := loadAPIURL(v)
-	if err != nil {
-		return API{}, err
-	}
-
-	apiKeyPatterns, err := loadAPIKeyPatterns(ctx, v, apiKey)
-	if err != nil {
-		return API{}, err
-	}
-
-	apiURLPatterns, err := loadAPIURLPatterns(ctx, v, apiURL, apiKey)
-	if err != nil {
-		return API{}, err
-	}
-
-	backoffAt, backoffRetries := loadBackoffParams(ctx, v)
-
-	hostname := loadHostname(ctx, v)
-
-	proxyURL, err := loadProxyURL(ctx, v, apiURL)
-	if err != nil {
-		return API{}, err
-	}
-
-	sslCertFilepath := vipertools.FirstNonEmptyString(v, "ssl-certs-file", "settings.ssl_certs_file")
-	if sslCertFilepath != "" {
-		sslCertFilepath, err = homedir.Expand(sslCertFilepath)
-		if err != nil {
-			return API{}, api.ErrAuth{Err: fmt.Errorf("failed expanding ssl certs file: %s", err)}
-		}
-	}
-
 	timeout := api.DefaultTimeoutSecs
 
 	if timeoutSecs, ok := vipertools.FirstNonEmptyInt(v, "timeout", "settings.timeout"); ok {
 		timeout = timeoutSecs
 	}
 
-	return API{
+	backoffAt, backoffRetries := loadBackoffParams(ctx, v)
+
+	// params that can't fail to load go here
+	params := API{
 		BackoffAt:        backoffAt,
 		BackoffRetries:   backoffRetries,
 		DisableSSLVerify: vipertools.FirstNonEmptyBool(v, "no-ssl-verify", "settings.no_ssl_verify"),
-		Hostname:         hostname,
-		Key:              apiKey,
-		KeyPatterns:      apiKeyPatterns,
+		Hostname:         loadHostname(ctx, v),
 		Plugin:           vipertools.GetString(v, "plugin"),
-		ProxyURL:         proxyURL,
-		SSLCertFilepath:  sslCertFilepath,
 		Timeout:          time.Duration(timeout) * time.Second,
-		URL:              apiURL.String(),
-		URLPatterns:      apiURLPatterns,
-	}, nil
+	}
+
+	var err error
+
+	params.Key, err = loadAPIKey(ctx, v, order)
+	if err != nil {
+		return params, err
+	}
+
+	apiURL, err := loadAPIURL(v)
+	if err != nil {
+		return params, err
+	}
+
+	params.URL = apiURL.String()
+
+	params.KeyPatterns, err = loadAPIKeyPatterns(ctx, v, params.Key)
+	if err != nil {
+		return params, err
+	}
+
+	params.URLPatterns, err = loadAPIURLPatterns(ctx, v, apiURL, params.Key)
+	if err != nil {
+		return params, err
+	}
+
+	params.ProxyURL, err = loadProxyURL(ctx, v, apiURL)
+	if err != nil {
+		return params, err
+	}
+
+	sslCertFilepath := vipertools.FirstNonEmptyString(v, "ssl-certs-file", "settings.ssl_certs_file")
+	if sslCertFilepath != "" {
+		params.SSLCertFilepath, err = homedir.Expand(sslCertFilepath)
+		if err != nil {
+			return params, api.ErrAuth{Err: fmt.Errorf("failed expanding ssl certs file: %s", err)}
+		}
+	}
+
+	return params, nil
 }
 
 func loadAPIKeyPatterns(ctx context.Context, v *viper.Viper, defaultAPIKey string) ([]apikey.MapPattern, error) {
