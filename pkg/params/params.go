@@ -299,26 +299,29 @@ type (
 )
 
 // LoadAPIParams loads API params from viper.Viper instance. Returns ErrAuth
-// if failed to retrieve api key.
+// if failed to retrieve api key. Plugin is set even when an error is returned,
+// so heartbeats saved offline keep their editor.
 func LoadAPIParams(ctx context.Context, v *viper.Viper, order FlagReadOrder) (API, error) {
+	plugin := vipertools.GetString(v, "plugin")
+
 	apiKey, err := loadAPIKey(ctx, v, order)
 	if err != nil {
-		return API{}, err
+		return API{Plugin: plugin}, err
 	}
 
 	apiURL, err := loadAPIURL(v)
 	if err != nil {
-		return API{}, err
+		return API{Plugin: plugin}, err
 	}
 
 	apiKeyPatterns, err := loadAPIKeyPatterns(ctx, v, apiKey)
 	if err != nil {
-		return API{}, err
+		return API{Plugin: plugin}, err
 	}
 
 	apiURLPatterns, err := loadAPIURLPatterns(ctx, v, apiURL, apiKey)
 	if err != nil {
-		return API{}, err
+		return API{Plugin: plugin}, err
 	}
 
 	backoffAt, backoffRetries := loadBackoffParams(ctx, v)
@@ -327,14 +330,14 @@ func LoadAPIParams(ctx context.Context, v *viper.Viper, order FlagReadOrder) (AP
 
 	proxyURL, err := loadProxyURL(ctx, v, apiURL)
 	if err != nil {
-		return API{}, err
+		return API{Plugin: plugin}, err
 	}
 
 	sslCertFilepath := vipertools.FirstNonEmptyString(v, "ssl-certs-file", "settings.ssl_certs_file")
 	if sslCertFilepath != "" {
 		sslCertFilepath, err = homedir.Expand(sslCertFilepath)
 		if err != nil {
-			return API{}, api.ErrAuth{Err: fmt.Errorf("failed expanding ssl certs file: %s", err)}
+			return API{Plugin: plugin}, api.ErrAuth{Err: fmt.Errorf("failed expanding ssl certs file: %s", err)}
 		}
 	}
 
@@ -351,7 +354,7 @@ func LoadAPIParams(ctx context.Context, v *viper.Viper, order FlagReadOrder) (AP
 		Hostname:         hostname,
 		Key:              apiKey,
 		KeyPatterns:      apiKeyPatterns,
-		Plugin:           vipertools.GetString(v, "plugin"),
+		Plugin:           plugin,
 		ProxyURL:         proxyURL,
 		SSLCertFilepath:  sslCertFilepath,
 		Timeout:          time.Duration(timeout) * time.Second,

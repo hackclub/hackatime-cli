@@ -1140,6 +1140,7 @@ func TestSendHeartbeats_ErrAuth_UnsetAPIKey(t *testing.T) {
 	v.Set("entity-type", "file")
 	v.Set("log-file", logFile.Name())
 	v.Set("offline-queue-file", offlineQueueFile.Name())
+	v.Set("plugin", "micro/2.0.15 micro-hackatime/1.0.0")
 
 	_, err = cmdheartbeat.Run(t.Context(), v)
 	require.Error(t, err)
@@ -1149,6 +1150,12 @@ func TestSendHeartbeats_ErrAuth_UnsetAPIKey(t *testing.T) {
 		err,
 		"failed to load heartbeat command parameters: failed to load API parameters: api key not found or empty",
 	)
+
+	queued, err := offline.ReadHeartbeats(t.Context(), offlineQueueFile.Name(), 10)
+	require.NoError(t, err)
+
+	require.Len(t, queued, 1)
+	assert.True(t, strings.HasSuffix(queued[0].UserAgent, " micro/2.0.15 micro-hackatime/1.0.0"), queued[0].UserAgent)
 
 	assert.Eventually(t, func() bool { return numCalls == 0 }, time.Second, 50*time.Millisecond)
 }
