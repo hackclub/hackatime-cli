@@ -604,13 +604,16 @@ jobs:
         if: ${{ env.HAS_SIGNING_CREDENTIALS == 'true' }}
         run: |
           ditto -c -k --keepParent ./build/hackatime-cli-darwin-amd64 ./hackatime-cli-darwin-amd64.zip
-          xcrun notarytool submit ./hackatime-cli-darwin-amd64.zip --keychain-profile "notarytool-profile" --wait
+          # notarytool exits 0 even when Apple rejects the binary, so check the status.
+          xcrun notarytool submit ./hackatime-cli-darwin-amd64.zip --keychain-profile "notarytool-profile" --wait | tee notary-amd64.log
+          grep -q "status: Accepted" notary-amd64.log
       -
         name: Notarize arm64
         if: ${{ env.HAS_SIGNING_CREDENTIALS == 'true' }}
         run: |
           ditto -c -k --keepParent ./build/hackatime-cli-darwin-arm64 ./hackatime-cli-darwin-arm64.zip
-          xcrun notarytool submit ./hackatime-cli-darwin-arm64.zip --keychain-profile "notarytool-profile" --wait
+          xcrun notarytool submit ./hackatime-cli-darwin-arm64.zip --keychain-profile "notarytool-profile" --wait | tee notary-arm64.log
+          grep -q "status: Accepted" notary-arm64.log
       -
         name: Upload artifacts
         uses: actions/upload-artifact@v4
