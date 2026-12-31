@@ -5,3 +5,5 @@ package ai
 import "context"
 
 func (Gemini) antigravitySQLite(context.Context, string) (Heartbeats, error) { return nil, nil }
+
+func antigravitySummaryWorkspace(context.Context, string, string) string { return "" }
