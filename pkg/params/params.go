@@ -942,12 +942,33 @@ func LoadAIParams(ctx context.Context, v *viper.Viper, _ FlagReadOrder) (AIParam
 		SyncDisabled: v.GetBool("sync-ai-disable") ||
 			v.GetBool("sync-ai-disabled") ||
 			v.GetBool("settings.sync_ai_disabled"),
-		Exclude: excludePatterns,
-		ExcludeCodexOriginators: append(
-			v.GetStringSlice("exclude-ai-originator"),
-			v.GetStringSlice("settings.exclude_ai_originator")...,
-		),
+		Exclude:                 excludePatterns,
+		ExcludeCodexOriginators: loadCodexOriginators(v),
 	}, nil
+}
+
+// loadCodexOriginators preserves spaces in originator names loaded from INI.
+// CLI StringSlice flags are already parsed as []string, and must keep their
+// individual values rather than being split on whitespace.
+func loadCodexOriginators(v *viper.Viper) []string {
+	var originators []string
+	for _, key := range []string{"exclude-ai-originator", "settings.exclude_ai_originator"} {
+		var values []string
+		switch value := v.Get(key).(type) {
+		case []string:
+			values = value
+		case string:
+			values = []string{value}
+		}
+		for _, value := range values {
+			for _, line := range strings.Split(value, "\n") {
+				if trimmed := strings.TrimSpace(line); trimmed != "" {
+					originators = append(originators, trimmed)
+				}
+			}
+		}
+	}
+	return originators
 }
 
 // LoadOfflineParams loads offline params from viper.Viper instance.
@@ -1480,9 +1501,10 @@ func (p Offline) String() string {
 // String implements fmt.Stringer interface.
 func (p AIParams) String() string {
 	return fmt.Sprintf(
-		"disabled: %t, exclude: '%s'",
+		"disabled: %t, exclude: '%s', exclude codex originators: '%v'",
 		p.SyncDisabled,
 		p.Exclude,
+		p.ExcludeCodexOriginators,
 	)
 }
 

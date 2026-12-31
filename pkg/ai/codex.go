@@ -361,8 +361,9 @@ func (g Codex) discoverTranscripts(ctx context.Context) ([]codexTranscript, erro
 				owner := id
 
 				if err == nil && g.excludesCodexOriginator(meta.originator) {
-					// Invalidate both file and session checkpoints. If the user later
-					// removes the exclusion, the transcript is parsed from its beginning.
+					// Excluded transcripts must not retain file or session checkpoints.
+					// Removing the exclusion may not recover older activity because
+					// the global AI sync cutoff can advance in the meantime.
 					if g.checkpoint != nil {
 						delete(g.checkpoint.Sessions, firstNonEmptyString(meta.id, id))
 					}

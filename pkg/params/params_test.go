@@ -3263,12 +3263,13 @@ func TestOffline_String(t *testing.T) {
 
 func TestParamsString_IncludesAIParams(t *testing.T) {
 	params := paramspkg.AIParams{
-		SyncDisabled: true,
+		SyncDisabled:            true,
+		ExcludeCodexOriginators: []string{"Codex Desktop", "codex_python_sdk"},
 	}
 
 	assert.Equal(
 		t,
-		"disabled: true, exclude: '[]'",
+		"disabled: true, exclude: '[]', exclude codex originators: '[Codex Desktop codex_python_sdk]'",
 		params.String(),
 	)
 }
@@ -3513,10 +3514,21 @@ func TestLoadAIParams_SyncDisabled(t *testing.T) {
 
 func TestLoadAIParams_ExcludeCodexOriginators(t *testing.T) {
 	v := vipertools.MustNew()
-	v.Set("exclude-ai-originator", []string{"codex_python_sdk"})
+	v.Set("exclude-ai-originator", []string{"codex_python_sdk", " Codex Desktop "})
 	v.Set("settings.exclude_ai_originator", []string{"custom_codex_runner"})
 
 	params, err := paramspkg.LoadAIParams(t.Context(), v, paramspkg.FlagReadOrderFlagPrecedence)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"codex_python_sdk", "custom_codex_runner"}, params.ExcludeCodexOriginators)
+	assert.Equal(t, []string{"codex_python_sdk", "Codex Desktop", "custom_codex_runner"}, params.ExcludeCodexOriginators)
+}
+
+func TestLoadAIParams_ExcludeCodexOriginatorsFromINI(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), ".wakatime.cfg")
+	require.NoError(t, os.WriteFile(configFile, []byte("[settings]\nexclude_ai_originator =\n    Codex Desktop\n    Claude Code\n    codex_python_sdk\n"), 0o600))
+
+	v := vipertools.MustNew()
+	require.NoError(t, inipkg.ReadInConfig(v, configFile))
+	params, err := paramspkg.LoadAIParams(t.Context(), v, paramspkg.FlagReadOrderFlagPrecedence)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Codex Desktop", "Claude Code", "codex_python_sdk"}, params.ExcludeCodexOriginators)
 }

@@ -170,9 +170,14 @@ exclude_ai_originator = codex_python_sdk
 
 The equivalent command-line option is `--exclude-ai-originator` and can be
 repeated. This is an exact, case-insensitive originator match; it does not infer
-whether an individual SDK session is research or coding. Excluded transcripts
-are not checkpointed, so removing the setting allows them to be parsed on a
-subsequent sync.
+whether an individual SDK session is research or coding. Configure this in the
+global `~/.wakatime.cfg` file, not a project `.wakatime` file: Codex transcript
+sync only reads global settings. For multiple originators, use one name per line;
+spaces within names (for example, `Codex Desktop`) are preserved.
+
+Excluded transcripts are not checkpointed, but removing the exclusion does not
+guarantee recovery of earlier activity. Other AI sync activity can advance the
+global cutoff, so activity from the excluded period may not be recovered.
 
 ### Project Map Section
 
