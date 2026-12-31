@@ -743,7 +743,8 @@ func (q *Queue) DeleteDuplicates() (int, error) {
 		}
 
 		// A heartbeat carrying counts is never a duplicate: deleting it would
-		// lose AI line changes, human line changes, a prompt or tokens.
+		// lose AI line changes, human line changes, line additions, line
+		// deletions, a prompt or tokens.
 		isDuplicate := false
 
 		for _, keptTime := range kept[h.Entity] {
@@ -770,6 +771,7 @@ func (q *Queue) DeleteDuplicates() (int, error) {
 }
 
 func hasCounts(h heartbeat.Heartbeat) bool {
-	return h.AILineChanges != nil || h.HumanLineChanges != nil || h.AIPromptLength > 0 ||
+	return h.AILineChanges != nil || h.HumanLineChanges != nil ||
+		h.LineAdditions != nil || h.LineDeletions != nil || h.AIPromptLength > 0 ||
 		h.AIInputTokens > 0 || h.AICachedInputTokens > 0 || h.AIOutputTokens > 0
 }

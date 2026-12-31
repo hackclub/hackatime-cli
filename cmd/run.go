@@ -346,7 +346,7 @@ func fallbackSaveHeartbeats(ctx context.Context, v *viper.Viper) int {
 
 	heartbeats := cmdheartbeat.BuildHeartbeats(ctx, apiParams.Plugin, heartbeatParams)
 
-	if err := cmdoffline.SaveHeartbeats(ctx, v, queueFilepath, heartbeats); err != nil {
+	if err := cmdoffline.SaveHeartbeats(ctx, v, queueFilepath, cmdheartbeat.RenderUserAgents(ctx, heartbeats)); err != nil {
 		logger.Errorf("failed to save heartbeats to offline queue: %s", err)
 
 		return exitcode.ErrGeneric

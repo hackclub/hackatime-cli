@@ -9,6 +9,8 @@
   "human_line_changes": 2,
   "is_write": true,
   "language": "Go",
+  "line_additions": 7,
+  "line_deletions": 3,
   "lineno": 42,
   "lines": 100,
   "project": "wakatime",

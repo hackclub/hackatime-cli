@@ -41,6 +41,8 @@ type Heartbeat struct {
 	IsWrite               *bool      `json:"is_write,omitempty"`
 	Language              *string    `json:"language,omitempty"`
 	LanguageAlternate     string     `json:"-"`
+	LineAdditions         *int       `json:"line_additions,omitempty"`
+	LineDeletions         *int       `json:"line_deletions,omitempty"`
 	LineNumber            *int       `json:"lineno,omitempty"`
 	Lines                 *int       `json:"lines,omitempty"`
 	LocalFile             string     `json:"-"`

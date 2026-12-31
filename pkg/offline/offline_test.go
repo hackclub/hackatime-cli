@@ -1969,6 +1969,14 @@ func TestQueue_DeleteDuplicates_KeepsHeartbeatsWithCounts(t *testing.T) {
 			Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000.6,
 			HumanLineChanges: heartbeat.PointerTo(1),
 		},
+		{
+			Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000.61,
+			LineAdditions: heartbeat.PointerTo(1),
+		},
+		{
+			Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000.62,
+			LineDeletions: heartbeat.PointerTo(1),
+		},
 		{Entity: "/tmp/ai.go", EntityType: heartbeat.FileType, Time: 1000.7},
 	}
 
@@ -1994,7 +2002,7 @@ func TestQueue_DeleteDuplicates_KeepsHeartbeatsWithCounts(t *testing.T) {
 
 	// Only the plain heartbeat with nothing to count is a duplicate.
 	assert.Equal(t, 1, deleted)
-	assert.ElementsMatch(t, hh[:4], remaining)
+	assert.ElementsMatch(t, hh[:6], remaining)
 }
 
 func TestQueue_DeleteDuplicates_ChecksAllKeptTimesWithSymmetricWindow(t *testing.T) {

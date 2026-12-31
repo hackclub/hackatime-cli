@@ -207,6 +207,8 @@ type (
 		IsWrite           any     `json:"is_write"`
 		Language          *string `json:"language"`
 		LanguageAlternate string  `json:"alternate_language"`
+		LineAdditions     any     `json:"line_additions"`
+		LineDeletions     any     `json:"line_deletions"`
 		LineNumber        any     `json:"lineno"`
 		Lines             any     `json:"lines"`
 		Project           string  `json:"project"`
@@ -231,6 +233,8 @@ type (
 		IsWrite           *bool
 		Language          *string
 		LanguageAlternate string
+		LineAdditions     *int
+		LineDeletions     *int
 		LineNumber        *int
 		LinesInFile       *int
 		LocalFile         string
@@ -295,65 +299,65 @@ type (
 )
 
 // LoadAPIParams loads API params from viper.Viper instance. Returns ErrAuth
-// if failed to retrieve api key.
+// if failed to retrieve api key. Params loaded before the error are returned
+// with it, so heartbeats saved offline keep their editor.
 func LoadAPIParams(ctx context.Context, v *viper.Viper, order FlagReadOrder) (API, error) {
-	apiKey, err := loadAPIKey(ctx, v, order)
-	if err != nil {
-		return API{}, err
-	}
-
-	apiURL, err := loadAPIURL(v)
-	if err != nil {
-		return API{}, err
-	}
-
-	apiKeyPatterns, err := loadAPIKeyPatterns(ctx, v, apiKey)
-	if err != nil {
-		return API{}, err
-	}
-
-	apiURLPatterns, err := loadAPIURLPatterns(ctx, v, apiURL, apiKey)
-	if err != nil {
-		return API{}, err
-	}
-
-	backoffAt, backoffRetries := loadBackoffParams(ctx, v)
-
-	hostname := loadHostname(ctx, v)
-
-	proxyURL, err := loadProxyURL(ctx, v, apiURL)
-	if err != nil {
-		return API{}, err
-	}
-
-	sslCertFilepath := vipertools.FirstNonEmptyString(v, "ssl-certs-file", "settings.ssl_certs_file")
-	if sslCertFilepath != "" {
-		sslCertFilepath, err = homedir.Expand(sslCertFilepath)
-		if err != nil {
-			return API{}, api.ErrAuth{Err: fmt.Errorf("failed expanding ssl certs file: %s", err)}
-		}
-	}
-
 	timeout := api.DefaultTimeoutSecs
 
 	if timeoutSecs, ok := vipertools.FirstNonEmptyInt(v, "timeout", "settings.timeout"); ok {
 		timeout = timeoutSecs
 	}
 
-	return API{
+	backoffAt, backoffRetries := loadBackoffParams(ctx, v)
+
+	// params that can't fail to load go here
+	params := API{
 		BackoffAt:        backoffAt,
 		BackoffRetries:   backoffRetries,
 		DisableSSLVerify: vipertools.FirstNonEmptyBool(v, "no-ssl-verify", "settings.no_ssl_verify"),
-		Hostname:         hostname,
-		Key:              apiKey,
-		KeyPatterns:      apiKeyPatterns,
+		Hostname:         loadHostname(ctx, v),
 		Plugin:           vipertools.GetString(v, "plugin"),
-		ProxyURL:         proxyURL,
-		SSLCertFilepath:  sslCertFilepath,
 		Timeout:          time.Duration(timeout) * time.Second,
-		URL:              apiURL.String(),
-		URLPatterns:      apiURLPatterns,
-	}, nil
+	}
+
+	var err error
+
+	params.Key, err = loadAPIKey(ctx, v, order)
+	if err != nil {
+		return params, err
+	}
+
+	apiURL, err := loadAPIURL(v)
+	if err != nil {
+		return params, err
+	}
+
+	params.URL = apiURL.String()
+
+	params.KeyPatterns, err = loadAPIKeyPatterns(ctx, v, params.Key)
+	if err != nil {
+		return params, err
+	}
+
+	params.URLPatterns, err = loadAPIURLPatterns(ctx, v, apiURL, params.Key)
+	if err != nil {
+		return params, err
+	}
+
+	params.ProxyURL, err = loadProxyURL(ctx, v, apiURL)
+	if err != nil {
+		return params, err
+	}
+
+	sslCertFilepath := vipertools.FirstNonEmptyString(v, "ssl-certs-file", "settings.ssl_certs_file")
+	if sslCertFilepath != "" {
+		params.SSLCertFilepath, err = homedir.Expand(sslCertFilepath)
+		if err != nil {
+			return params, api.ErrAuth{Err: fmt.Errorf("failed expanding ssl certs file: %s", err)}
+		}
+	}
+
+	return params, nil
 }
 
 func loadAPIKeyPatterns(ctx context.Context, v *viper.Viper, defaultAPIKey string) ([]apikey.MapPattern, error) {
@@ -665,6 +669,16 @@ func LoadHeartbeatParams(ctx context.Context, v *viper.Viper, order FlagReadOrde
 		humanLineChanges = heartbeat.PointerTo(num)
 	}
 
+	var lineAdditions *int
+	if num := v.GetInt("line-additions"); v.IsSet("line-additions") {
+		lineAdditions = heartbeat.PointerTo(num)
+	}
+
+	var lineDeletions *int
+	if num := v.GetInt("line-deletions"); v.IsSet("line-deletions") {
+		lineDeletions = heartbeat.PointerTo(num)
+	}
+
 	var lineNumber *int
 	if num := v.GetInt("lineno"); v.IsSet("lineno") {
 		lineNumber = heartbeat.PointerTo(num)
@@ -704,6 +718,8 @@ func LoadHeartbeatParams(ctx context.Context, v *viper.Viper, order FlagReadOrde
 		IsWrite:           isWrite,
 		Language:          language,
 		LanguageAlternate: vipertools.GetString(v, "alternate-language"),
+		LineAdditions:     lineAdditions,
+		LineDeletions:     lineDeletions,
 		LineNumber:        lineNumber,
 		LinesInFile:       linesInFile,
 		LocalFile:         vipertools.GetString(v, "local-file"),
@@ -1275,6 +1291,16 @@ func parseExtraHeartbeat(h ExtraHeartbeat) (*heartbeat.Heartbeat, error) {
 		return nil, fmt.Errorf("failed to convert human_line_changes to int: %s", err)
 	}
 
+	lineAdditions, err := parseIntegerNumber(h.LineAdditions)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert line_additions to int: %s", err)
+	}
+
+	lineDeletions, err := parseIntegerNumber(h.LineDeletions)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert line_deletions to int: %s", err)
+	}
+
 	return &heartbeat.Heartbeat{
 		AILineChanges:     aiLineChanges,
 		BranchAlternate:   h.BranchAlternate,
@@ -1287,6 +1313,8 @@ func parseExtraHeartbeat(h ExtraHeartbeat) (*heartbeat.Heartbeat, error) {
 		IsWrite:           isWrite,
 		Language:          h.Language,
 		LanguageAlternate: h.LanguageAlternate,
+		LineAdditions:     lineAdditions,
+		LineDeletions:     lineDeletions,
 		LineNumber:        lineNumber,
 		Lines:             lines,
 		ProjectAlternate:  h.ProjectAlternate,
@@ -1378,6 +1406,16 @@ func (p Heartbeat) String() string {
 		humanLineChanges = strconv.Itoa(*p.HumanLineChanges)
 	}
 
+	var lineAdditions string
+	if p.LineAdditions != nil {
+		lineAdditions = strconv.Itoa(*p.LineAdditions)
+	}
+
+	var lineDeletions string
+	if p.LineDeletions != nil {
+		lineDeletions = strconv.Itoa(*p.LineDeletions)
+	}
+
 	var lineNumber string
 	if p.LineNumber != nil {
 		lineNumber = strconv.Itoa(*p.LineNumber)
@@ -1391,7 +1429,7 @@ func (p Heartbeat) String() string {
 	return fmt.Sprintf(
 		"ai line changes: '%s', category: '%s', cursor position: '%s', entity: '%s',"+
 			" entity type: '%s', num extra heartbeats: %d, guess language: %t, human line changes: '%s',"+
-			" is unsaved entity: %t, is write: %t, language: '%s',"+
+			" is unsaved entity: %t, is write: %t, language: '%s', line additions: '%s', line deletions: '%s',"+
 			" line number: '%s', lines in file: '%s', time: %.5f, filter params: (%s),"+
 			" project params: (%s), sanitize params: (%s)",
 		aiLineChanges,
@@ -1405,6 +1443,8 @@ func (p Heartbeat) String() string {
 		p.IsUnsavedEntity,
 		isWrite,
 		language,
+		lineAdditions,
+		lineDeletions,
 		lineNumber,
 		linesInFile,
 		p.Time,

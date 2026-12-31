@@ -41,7 +41,7 @@ func Run(ctx context.Context, v *viper.Viper) (int, error) {
 	if err != nil {
 		logger.Errorf("sending heartbeats failed: %s", err)
 
-		if errSave := offlinecmd.SaveHeartbeats(ctx, v, queueFilepath, renderUserAgents(ctx, heartbeats)); errSave != nil {
+		if errSave := offlinecmd.SaveHeartbeats(ctx, v, queueFilepath, RenderUserAgents(ctx, heartbeats)); errSave != nil {
 			return exitcode.ErrConfigFileParse, fmt.Errorf("failed to save heartbeats to offline queue: %s", errSave)
 		}
 
@@ -55,7 +55,7 @@ func Run(ctx context.Context, v *viper.Viper) (int, error) {
 		// api.ErrAuth represents an error when parsing api key or timeout.
 		// Save heartbeats to offline db when api.ErrAuth as it avoids losing heartbeats.
 		if errors.As(err, &errauth) {
-			if err := offlinecmd.SaveHeartbeats(ctx, v, queueFilepath, renderUserAgents(ctx, heartbeats)); err != nil {
+			if err := offlinecmd.SaveHeartbeats(ctx, v, queueFilepath, RenderUserAgents(ctx, heartbeats)); err != nil {
 				logger.Errorf("failed to save heartbeats to offline queue: %s", err)
 			}
 
@@ -180,6 +180,8 @@ func BuildHeartbeats(ctx context.Context, plugin string, heartbeatParams params.
 		heartbeatParams.Time,
 		plugin,
 	))
+	heartbeats[0].LineAdditions = heartbeatParams.LineAdditions
+	heartbeats[0].LineDeletions = heartbeatParams.LineDeletions
 
 	if len(heartbeatParams.ExtraHeartbeats) > 0 {
 		logger := log.Extract(ctx)
@@ -195,7 +197,8 @@ func BuildHeartbeats(ctx context.Context, plugin string, heartbeatParams params.
 	return heartbeats
 }
 
-func renderUserAgents(ctx context.Context, heartbeats []heartbeat.Heartbeat) []heartbeat.Heartbeat {
+// RenderUserAgents turns the plugin each heartbeat holds into its full user agent.
+func RenderUserAgents(ctx context.Context, heartbeats []heartbeat.Heartbeat) []heartbeat.Heartbeat {
 	for i := range heartbeats {
 		heartbeats[i].UserAgent = heartbeat.UserAgent(ctx, heartbeats[i].UserAgent)
 	}
@@ -269,7 +272,7 @@ func sendPreparedHeartbeats(
 ) error {
 	logger := log.Extract(ctx)
 
-	heartbeats = renderUserAgents(ctx, heartbeats)
+	heartbeats = RenderUserAgents(ctx, heartbeats)
 
 	setLogFields(ctx, params)
 	logger.Debugf("params: %s", params)
