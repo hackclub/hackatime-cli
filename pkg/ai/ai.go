@@ -29,12 +29,13 @@ import (
 
 // Config contains filtering configurations.
 type Config struct {
-	SyncDisabled bool
-	Exclude      []regex.Regex
-	Plugin       string
-	Project      params.ProjectParams
-	Sanitize     params.SanitizeParams
-	V            *viper.Viper
+	SyncDisabled            bool
+	Exclude                 []regex.Regex
+	ExcludeCodexOriginators []string
+	Plugin                  string
+	Project                 params.ProjectParams
+	Sanitize                params.SanitizeParams
+	V                       *viper.Viper
 }
 
 // ProjectInfo contains --project, --alternate-project, and --project-folder cli args.
@@ -46,11 +47,12 @@ type ProjectInfo struct {
 
 // ParserConfig contains the arguments for each Parser implementation.
 type ParserConfig struct {
-	After             time.Time
-	FallbackUserAgent string
-	UserAgents        map[string]string
-	ProjectInfo       ProjectInfo
-	checkpoint        *parserCheckpoint
+	After                   time.Time
+	FallbackUserAgent       string
+	UserAgents              map[string]string
+	ExcludeCodexOriginators []string
+	ProjectInfo             ProjectInfo
+	checkpoint              *parserCheckpoint
 }
 
 const maxTranscriptLineSize = 10 * 1024 * 1024
@@ -346,7 +348,8 @@ func parseAIHeartbeats(
 
 		return ParserConfig{
 			After: state.discoveryAfter(), UserAgents: userAgents, FallbackUserAgent: config.Plugin,
-			checkpoint: state,
+			ExcludeCodexOriginators: config.ExcludeCodexOriginators,
+			checkpoint:              state,
 		}
 	}
 
