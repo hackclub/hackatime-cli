@@ -24,6 +24,7 @@ type (
 	}
 
 	antigravityTranscript struct {
+		appRoot          string
 		path             string
 		entityName       string
 		userAgentProduct string
@@ -228,7 +229,7 @@ func (g Gemini) parseAntigravity(ctx context.Context) (Heartbeats, error) {
 	var heartbeats Heartbeats
 
 	for _, transcript := range transcripts {
-		projectPath := antigravityProjectPath(transcript)
+		projectPath := antigravityProjectPath(ctx, transcript)
 
 		parsed, err := g.parseAntigravityTranscript(transcript, projectPath)
 		if err != nil {
@@ -287,6 +288,7 @@ func (g Gemini) antigravityTranscriptPaths(home string) ([]antigravityTranscript
 			}
 
 			transcripts = append(transcripts, antigravityTranscript{
+				appRoot:          appRoot,
 				path:             path,
 				entityName:       product.entityName,
 				userAgentProduct: userAgentProduct,
@@ -637,8 +639,8 @@ func antigravityCodeActionLineChanges(content string) (int, bool) {
 	return added - removed, true
 }
 
-func antigravityProjectPath(transcript antigravityTranscript) string {
-	appRoot := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(transcript.path)))))
+func antigravityProjectPath(ctx context.Context, transcript antigravityTranscript) string {
+	appRoot := transcript.appRoot
 
 	contents, err := os.ReadFile(filepath.Clean(filepath.Join(appRoot, "cache", "last_conversations.json")))
 	if err == nil {
@@ -672,7 +674,9 @@ func antigravityProjectPath(transcript antigravityTranscript) string {
 		}
 	}
 
-	return ""
+	// Antigravity Desktop writes neither file; it indexes every conversation's
+	// workspace in conversation_summaries.db instead.
+	return antigravitySummaryWorkspace(ctx, appRoot, transcript.sessionID)
 }
 
 func antigravityFilePath(path string) string {
