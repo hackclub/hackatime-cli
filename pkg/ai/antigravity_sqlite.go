@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -113,8 +114,10 @@ func (g Gemini) antigravitySQLite(ctx context.Context, home string) (Heartbeats,
 	var result Heartbeats
 
 	for _, product := range antigravityProductDirs() {
+		appRoot := filepath.Join(home, ".gemini", product.appDir)
+
 		for _, directory := range []string{"conversations", "implicit"} {
-			paths, err := filepath.Glob(filepath.Join(home, ".gemini", product.appDir, directory, "*.db"))
+			paths, err := filepath.Glob(filepath.Join(appRoot, directory, "*.db"))
 			if err != nil {
 				return nil, err
 			}
@@ -125,10 +128,10 @@ func (g Gemini) antigravitySQLite(ctx context.Context, home string) (Heartbeats,
 					continue
 				}
 
-				transcript := antigravityTranscript{path: path, sessionID: sessionID,
+				transcript := antigravityTranscript{appRoot: appRoot, path: path, sessionID: sessionID,
 					entityName: product.entityName, userAgentProduct: product.userAgentProduct + "/unknown"}
 
-				parsed, err := g.parseAntigravityDB(ctx, transcript)
+				parsed, err := g.parseAntigravityDB(ctx, transcript, antigravityProjectPath(ctx, transcript))
 				if err != nil {
 					return result, err
 				}
@@ -141,7 +144,51 @@ func (g Gemini) antigravitySQLite(ctx context.Context, home string) (Heartbeats,
 	return result, nil
 }
 
-func (g Gemini) parseAntigravityDB(ctx context.Context, transcript antigravityTranscript) (Heartbeats, error) {
+// antigravitySummaryWorkspace returns the first workspace folder that
+// conversation_summaries.db records for the conversation, or "" when the
+// conversation ran without one.
+func antigravitySummaryWorkspace(ctx context.Context, appRoot string, sessionID string) string {
+	path := filepath.Join(appRoot, "conversation_summaries.db")
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+
+	ctx, cancel := aiSQLiteContext(ctx)
+	defer cancel()
+
+	db, err := openAISQLiteDB(ctx, path)
+	if err != nil {
+		return ""
+	}
+	defer db.Close() // nolint:errcheck
+
+	var uris string
+
+	err = db.QueryRowContext(ctx,
+		`SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?`, sessionID).Scan(&uris)
+	if err != nil {
+		return ""
+	}
+
+	var workspaces []string
+	if json.Unmarshal([]byte(uris), &workspaces) != nil {
+		return ""
+	}
+
+	for _, workspace := range workspaces {
+		if workspace = antigravityFilePath(workspace); workspace != "" {
+			return workspace
+		}
+	}
+
+	return ""
+}
+
+func (g Gemini) parseAntigravityDB(
+	ctx context.Context,
+	transcript antigravityTranscript,
+	projectPath string,
+) (Heartbeats, error) {
 	ctx, cancel := aiSQLiteContext(ctx)
 	defer cancel()
 
@@ -224,7 +271,7 @@ func (g Gemini) parseAntigravityDB(ctx context.Context, transcript antigravityTr
 			return nil, err
 		}
 
-		result = append(result, g.antigravityRow(transcript, idx, raw, steps, clock, seen)...)
+		result = append(result, g.antigravityRow(transcript, projectPath, idx, raw, steps, clock, seen)...)
 	}
 
 	if err := rows.Err(); err != nil {
@@ -238,7 +285,7 @@ func (g Gemini) parseAntigravityDB(ctx context.Context, transcript antigravityTr
 	return result, nil
 }
 
-func (g Gemini) antigravityRow(transcript antigravityTranscript, idx int64, raw []byte,
+func (g Gemini) antigravityRow(transcript antigravityTranscript, projectPath string, idx int64, raw []byte,
 	steps map[uint64][]byte, clock *transcriptClock, seen map[string]bool) Heartbeats {
 	root := antigravityProto(raw)
 	chat := antigravityProto(antigravityField(root, 1).bytes)
@@ -296,7 +343,7 @@ func (g Gemini) antigravityRow(transcript antigravityTranscript, idx int64, raw 
 	}
 
 	event := genericAIEvent{sessionID: transcript.sessionID, model: model, timestamp: stamp, input: int64(input),
-		output: int64(output), tokensFound: true}
+		output: int64(output), tokensFound: true, cwd: projectPath}
 
 	emitted := genericAIEventHeartbeats(g, ParserConfig(g), event)
 	for i := range emitted {

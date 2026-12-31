@@ -1406,12 +1406,16 @@ func TestAntigravityHelperBranches(t *testing.T) {
 	transcriptPath := filepath.Join(appRoot, "a", "b", "c", "d", "session.jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(transcriptPath), 0700))
 
+	transcript := func(sessionID string) antigravityTranscript {
+		return antigravityTranscript{appRoot: appRoot, path: transcriptPath, sessionID: sessionID}
+	}
+
 	cachePath := filepath.Join(appRoot, "cache", "last_conversations.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(cachePath), 0700))
 
 	workspace := filepath.Join(home, "workspace")
 	require.NoError(t, os.WriteFile(cachePath, []byte(`{`+mustJSON(t, workspace)+`:"session-1"}`), 0600))
-	assert.Equal(t, workspace, antigravityProjectPath(antigravityTranscript{path: transcriptPath, sessionID: "session-1"}))
+	assert.Equal(t, workspace, antigravityProjectPath(t.Context(), transcript("session-1")))
 
 	require.NoError(t, os.WriteFile(cachePath, []byte(`{}`), 0600))
 
@@ -1421,8 +1425,8 @@ func TestAntigravityHelperBranches(t *testing.T) {
 		[]byte(`{"conversationId":"session-2","workspace":`+mustJSON(t, workspace)+`}`+"\n"),
 		0600,
 	))
-	assert.Equal(t, workspace, antigravityProjectPath(antigravityTranscript{path: transcriptPath, sessionID: "session-2"}))
-	assert.Empty(t, antigravityProjectPath(antigravityTranscript{path: transcriptPath, sessionID: "missing"}))
+	assert.Equal(t, workspace, antigravityProjectPath(t.Context(), transcript("session-2")))
+	assert.Empty(t, antigravityProjectPath(t.Context(), transcript("missing")))
 
 	assert.Empty(t, antigravityFilePath(" "))
 	assert.Equal(t, filepath.FromSlash("/tmp/main.go"), antigravityFilePath("file:///tmp/main.go"))
